@@ -1,0 +1,570 @@
+<?php
+/**
+ * ALTPOST_Managed — All AI vision calls go through the A63 proxy (api.a63.ai).
+ *
+ * BYOK provider adapters live in includes/providers/_archived/ for reference only.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+class ALTPOST_Managed {
+
+    const CACHE_TTL     = 7 * DAY_IN_SECONDS;
+    const QUOTA_TRANSIENT = 'altpost_managed_quota';
+    const TEST_KEY      = 'altpost_test_unlimited_999999'; // sandbox: unlimited credits
+
+    /**
+     * Base API URL (no trailing slash). Override via ALTPOST_API_URL in wp-config.php.
+     */
+    public static function api_base() {
+        if ( defined( 'ALTPOST_API_URL' ) ) {
+            return rtrim( ALTPOST_API_URL, '/' );
+        }
+        return 'https://api.a63.ai/api/altpost/v1';
+    }
+
+    /**
+     * Bearer token for proxy requests: stored license key, or empty for free tier.
+     */
+    public static function bearer_token( $override_key = null ) {
+        if ( null !== $override_key ) {
+            return sanitize_text_field( trim( (string) $override_key ) );
+        }
+
+        if ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE ) {
+            return self::TEST_KEY;
+        }
+
+        $data = ALTPOST_License::get_license_data();
+        return sanitize_text_field( trim( (string) ( $data['key'] ?? '' ) ) );
+    }
+
+    /**
+     * Validate a license key against the proxy (dry-run).
+     *
+     * @return true|WP_Error
+     */
+    public static function verify_license( $key ) {
+        $key = sanitize_text_field( trim( (string) $key ) );
+        if ( '' === $key ) {
+            return new WP_Error( 'invalid_license', self::user_message( 'invalid_license' ) );
+        }
+
+        $mock = self::maybe_mock_verify( $key );
+        if ( null !== $mock ) {
+            return is_wp_error( $mock ) ? $mock : true;
+        }
+
+        $resp = self::request(
+            [
+                'dry_run' => true,
+            ],
+            $key
+        );
+
+        if ( is_wp_error( $resp ) ) {
+            return $resp;
+        }
+
+        if ( ! empty( $resp['valid'] ) || isset( $resp['credits_limit'] ) ) {
+            self::cache_quota_from_response( $resp );
+            return true;
+        }
+
+        return new WP_Error(
+            'invalid_license',
+            isset( $resp['message'] ) ? (string) $resp['message'] : self::user_message( 'invalid_license' )
+        );
+    }
+
+    /**
+     * Generate alt text only.
+     *
+     * @return string|WP_Error
+     */
+    public static function generate_alt( $image_url, array $args ) {
+        $args['want_full'] = false;
+        $resp              = self::generate( $image_url, $args );
+        if ( is_wp_error( $resp ) ) {
+            return $resp;
+        }
+        return isset( $resp['alt'] ) ? (string) $resp['alt'] : '';
+    }
+
+    /**
+     * Generate alt + title + description.
+     *
+     * @return array|WP_Error
+     */
+    public static function generate_full( $image_url, array $args ) {
+        $args['want_full'] = true;
+        return self::generate( $image_url, $args );
+    }
+
+    /**
+     * Core vision request with optional client-side response cache.
+     *
+     * @return array|WP_Error  Normalised success payload.
+     */
+    public static function generate( $image_url, array $args ) {
+        $cache_key = self::cache_key( $image_url, $args );
+        $cached    = get_transient( $cache_key );
+        if ( is_array( $cached ) && ! empty( $cached['alt'] ) ) {
+            if ( ! empty( $cached['request_id'] ) && 0 === strpos( (string) $cached['request_id'], 'mock_' ) ) {
+                delete_transient( $cache_key );
+            } else {
+                return $cached;
+            }
+        }
+
+        $body = [
+            'image'      => [ 'url' => (string) $image_url ],
+            'tier'       => in_array( $args['tier'] ?? 'standard', [ 'standard', 'premium' ], true )
+                ? $args['tier']
+                : 'standard',
+            'language'   => (string) ( $args['language'] ?? 'en' ),
+            'max_length' => (int) ( $args['max_length'] ?? 125 ),
+            'context'    => (string) ( $args['context'] ?? '' ),
+            'keywords'   => array_values( array_filter( (array) ( $args['keywords'] ?? [] ) ) ),
+            'want_full'  => ! empty( $args['want_full'] ),
+        ];
+
+        $mock = self::maybe_mock_generate( $body );
+        if ( null !== $mock ) {
+            if ( is_wp_error( $mock ) ) {
+                return $mock;
+            }
+            self::cache_quota_from_response( $mock );
+            set_transient( $cache_key, $mock, self::CACHE_TTL );
+            return $mock;
+        }
+
+        $resp = self::request( $body );
+        if ( is_wp_error( $resp ) ) {
+            return $resp;
+        }
+
+        if ( empty( $resp['alt'] ) ) {
+            return new WP_Error( 'empty_alt', __( 'AltPost did not return alt text.', 'altpost' ) );
+        }
+
+        self::cache_quota_from_response( $resp );
+        set_transient( $cache_key, $resp, self::CACHE_TTL );
+
+        return $resp;
+    }
+
+    /**
+     * Cached quota info from the last successful proxy response.
+     *
+     * @return array{credits_used:int,credits_remaining:int,credits_limit:int,resets_at:string,plan:string}
+     */
+    public static function get_quota_info() {
+        $cached = get_transient( self::QUOTA_TRANSIENT );
+        if ( is_array( $cached ) ) {
+            return wp_parse_args( $cached, self::default_quota_info() );
+        }
+
+        $plan  = ALTPOST_License::get_plan();
+        $limit = ALTPOST_License::plan_credit_limit( $plan );
+
+        return [
+            'credits_used'      => 0,
+            'credits_remaining' => $limit,
+            'credits_limit'     => $limit,
+            'resets_at'         => '',
+            'plan'              => $plan,
+        ];
+    }
+
+    /**
+     * Human-facing message for a proxy error code.
+     */
+    public static function user_message( $code, array $data = [] ) {
+        switch ( $code ) {
+            case 'registration_required':
+                return __( 'Register your email on the setup wizard to use the free tier.', 'altpost' );
+            case 'consent_required':
+                return __( 'Please agree to receive product updates before continuing.', 'altpost' );
+            case 'registration_failed':
+                return __( 'Registration failed. Check your email and try again.', 'altpost' );
+            case 'invalid_license':
+                return __( 'Your license key isn\'t recognised. Re-enter it on the License page.', 'altpost' );
+            case 'quota_exceeded':
+                $reset = ! empty( $data['resets_at'] )
+                    ? date_i18n( get_option( 'date_format' ), strtotime( $data['resets_at'] ) )
+                    : __( 'next month', 'altpost' );
+                return sprintf(
+                    /* translators: %s: reset date */
+                    __( 'You\'ve used all your credits this month. Upgrade to keep going, or wait until %s.', 'altpost' ),
+                    $reset
+                );
+            case 'license_suspended':
+                return __( 'Your license has been suspended. Please contact support@a63.ai.', 'altpost' );
+            case 'rate_limited':
+                $secs = isset( $data['retry_after'] ) ? (int) $data['retry_after'] : 60;
+                return sprintf(
+                    /* translators: %d: seconds */
+                    __( 'Too many requests. Pausing for %d seconds…', 'altpost' ),
+                    $secs
+                );
+            case 'provider_error':
+                return __( 'AI provider is temporarily unavailable. Retrying…', 'altpost' );
+            case 'service_unavailable':
+                return __( 'AltPost Managed is temporarily down. Retrying…', 'altpost' );
+            case 'network_error':
+                return __( 'Can\'t reach AltPost. Check your internet connection.', 'altpost' );
+            default:
+                return isset( $data['message'] ) ? (string) $data['message'] : __( 'AltPost request failed.', 'altpost' );
+        }
+    }
+
+    /* ================================================================
+     * HTTP + caching helpers
+     * ================================================================ */
+
+    private static function default_quota_info() {
+        return [
+            'credits_used'      => 0,
+            'credits_remaining' => 10,
+            'credits_limit'     => 10,
+            'resets_at'         => '',
+            'plan'              => 'free',
+        ];
+    }
+
+    private static function cache_key( $image_url, array $args ) {
+        $hash = md5( wp_json_encode( [
+            'url'       => $image_url,
+            'tier'      => $args['tier'] ?? 'standard',
+            'language'  => $args['language'] ?? 'en',
+            'max_length'=> $args['max_length'] ?? 125,
+            'context'   => $args['context'] ?? '',
+            'keywords'  => $args['keywords'] ?? [],
+            'want_full' => ! empty( $args['want_full'] ),
+        ] ) );
+        return 'altpost_vision_' . $hash;
+    }
+
+    public static function cache_quota_from_response( array $resp ) {
+        if ( ! isset( $resp['credits_limit'] ) ) {
+            return;
+        }
+
+        $info = [
+            'credits_used'      => (int) ( $resp['credits_used'] ?? 0 ),
+            'credits_remaining' => (int) ( $resp['credits_remaining'] ?? 0 ),
+            'credits_limit'     => (int) $resp['credits_limit'],
+            'resets_at'         => isset( $resp['resets_at'] ) ? (string) $resp['resets_at'] : '',
+            'plan'              => isset( $resp['plan'] ) ? sanitize_text_field( $resp['plan'] ) : ALTPOST_License::get_plan(),
+        ];
+
+        set_transient( self::QUOTA_TRANSIENT, $info, DAY_IN_SECONDS );
+        ALTPOST_License::sync_credits_cache( $info );
+    }
+
+    /**
+     * POST to /vision with standard headers.
+     *
+     * @return array|WP_Error Decoded JSON body on success.
+     */
+    private static function request( array $body, $bearer_override = null ) {
+        $url   = self::api_base() . '/vision';
+        $token = self::bearer_token( $bearer_override );
+
+        $headers = [
+            'Content-Type'       => 'application/json',
+            'X-AltPost-Version'  => ALTPOST_VERSION,
+            'X-Site-URL'         => home_url(),
+        ];
+        if ( '' !== $token ) {
+            $headers['Authorization'] = 'Bearer ' . $token;
+        }
+
+        $args = [
+            'timeout' => max( 15, (int) ( get_option( ALTPOST_OPTIONS_KEY, [] )['timeout'] ?? 45 ) ),
+            'headers' => $headers,
+            'body'    => wp_json_encode( $body ),
+        ];
+
+        $resp = self::remote_post_with_retry( $url, $args );
+        if ( is_wp_error( $resp ) ) {
+            return new WP_Error( 'network_error', self::user_message( 'network_error' ), [ 'retryable' => true ] );
+        }
+
+        $code = (int) wp_remote_retrieve_response_code( $resp );
+        $raw  = (string) wp_remote_retrieve_body( $resp );
+        $json = json_decode( $raw, true );
+        if ( ! is_array( $json ) ) {
+            $json = [];
+        }
+
+        if ( $code >= 200 && $code < 300 ) {
+            return $json;
+        }
+
+        // HTML / non-JSON 5xx from the Hub (e.g. missing migration) — surface as service_unavailable.
+        if ( empty( $json ) && $code >= 500 ) {
+            return new WP_Error(
+                'service_unavailable',
+                self::user_message( 'service_unavailable' ),
+                [ 'http_code' => $code, 'retryable' => true ]
+            );
+        }
+
+        return self::error_from_response( $code, $json );
+    }
+
+    private static function error_from_response( $http_code, array $json ) {
+        $error   = isset( $json['error'] ) ? (string) $json['error'] : 'unknown';
+        $message = self::user_message( $error, $json );
+        $data    = [
+            'http_code'   => $http_code,
+            'retryable'   => ! empty( $json['retryable'] ),
+            'retry_after' => isset( $json['retry_after'] ) ? (int) $json['retry_after'] : 0,
+            'resets_at'   => isset( $json['resets_at'] ) ? (string) $json['resets_at'] : '',
+            'upgrade_url' => isset( $json['upgrade_url'] ) ? (string) $json['upgrade_url'] : '',
+        ];
+
+        if ( 'quota_exceeded' === $error || 402 === $http_code ) {
+            self::cache_quota_from_response( [
+                'credits_used'      => (int) ( $json['credits_used'] ?? 0 ),
+                'credits_remaining' => 0,
+                'credits_limit'     => (int) ( $json['credits_limit'] ?? ALTPOST_License::monthly_quota() ),
+                'resets_at'         => $data['resets_at'],
+            ] );
+        }
+
+        return new WP_Error( $error, $message, $data );
+    }
+
+    /**
+     * Register this site for the free tier (email capture).
+     *
+     * @return true|WP_Error
+     */
+    public static function register_free( $email, $name = '', $consent = false ) {
+        $email = sanitize_email( trim( (string) $email ) );
+        if ( '' === $email || ! is_email( $email ) ) {
+            return new WP_Error( 'invalid_email', __( 'Please enter a valid email address.', 'altpost' ) );
+        }
+
+        $org_build = class_exists( 'ALTPOST_Edition' ) && ALTPOST_Edition::is_org();
+
+        if ( ! $consent && ! $org_build ) {
+            return new WP_Error( 'consent_required', self::user_message( 'consent_required' ) );
+        }
+
+        if ( self::mock_enabled() ) {
+            ALTPOST_License::mark_free_registered( [
+                'email'         => $email,
+                'name'          => sanitize_text_field( $name ),
+                'registered_at' => gmdate( 'c' ),
+            ] );
+            return true;
+        }
+
+        $url  = self::api_base() . '/register-free';
+        $body = [
+            'email'              => $email,
+            'name'               => sanitize_text_field( $name ),
+            'site_url'           => home_url(),
+            'plugin_version'     => ALTPOST_VERSION,
+            'consent_marketing'  => (bool) $consent,
+        ];
+
+        $resp = wp_remote_post(
+            $url,
+            [
+                'timeout' => 20,
+                'headers' => [
+                    'Content-Type'      => 'application/json',
+                    'X-AltPost-Version' => ALTPOST_VERSION,
+                    'X-Site-URL'        => home_url(),
+                ],
+                'body'    => wp_json_encode( $body ),
+            ]
+        );
+
+        if ( is_wp_error( $resp ) ) {
+            return new WP_Error( 'network_error', self::user_message( 'network_error' ) );
+        }
+
+        $code = (int) wp_remote_retrieve_response_code( $resp );
+        $raw  = (string) wp_remote_retrieve_body( $resp );
+        $json = json_decode( $raw, true );
+        if ( ! is_array( $json ) ) {
+            $json = [];
+        }
+
+        if ( $code >= 200 && $code < 300 && ! empty( $json['success'] ) ) {
+            ALTPOST_License::mark_free_registered( [
+                'email'         => $email,
+                'name'          => sanitize_text_field( $name ),
+                'registered_at' => isset( $json['registered_at'] ) ? (string) $json['registered_at'] : gmdate( 'c' ),
+            ] );
+            return true;
+        }
+
+        if ( isset( $json['error'] ) && 'consent_required' === $json['error'] ) {
+            return new WP_Error( 'consent_required', self::user_message( 'consent_required' ) );
+        }
+
+        $message = isset( $json['message'] ) ? (string) $json['message'] : '';
+        if ( '' === $message ) {
+            if ( $code >= 500 ) {
+                $message = self::user_message( 'service_unavailable' );
+            } else {
+                $message = self::user_message( 'registration_failed' );
+            }
+        }
+
+        return new WP_Error( 'registration_failed', $message );
+    }
+
+    private static function remote_post_with_retry( $url, array $args, $max = 3 ) {
+        $attempt = 0;
+        while ( $attempt < $max ) {
+            $resp = wp_remote_post( $url, $args );
+            if ( is_wp_error( $resp ) ) {
+                $attempt++;
+                if ( $attempt >= $max ) {
+                    return $resp;
+                }
+                sleep( min( 4, $attempt * 2 ) );
+                continue;
+            }
+
+            $code = (int) wp_remote_retrieve_response_code( $resp );
+            if ( in_array( $code, [ 429, 500, 503 ], true ) ) {
+                $body = json_decode( wp_remote_retrieve_body( $resp ), true );
+                if ( is_array( $body ) && empty( $body['retryable'] ) && 429 !== $code ) {
+                    return $resp;
+                }
+                $attempt++;
+                $wait = is_array( $body ) && ! empty( $body['retry_after'] ) ? (int) $body['retry_after'] : min( 4, $attempt * 2 );
+                sleep( min( 60, max( 1, $wait ) ) );
+                continue;
+            }
+
+            return $resp;
+        }
+
+        return wp_remote_post( $url, $args );
+    }
+
+    /* ================================================================
+     * Local mocks (proxy not live yet)
+     * ================================================================ */
+
+    private static function mock_enabled() {
+        return ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE )
+            || ( defined( 'ALTPOST_MOCK_MANAGED' ) && ALTPOST_MOCK_MANAGED );
+    }
+
+    private static function maybe_mock_verify( $key ) {
+        if ( ! self::mock_enabled() && self::TEST_KEY !== $key ) {
+            return null;
+        }
+
+        if ( self::TEST_KEY === $key || ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE ) ) {
+            self::cache_quota_from_response( [
+                'valid'             => true,
+                'plan'              => 'max',
+                'credits_used'      => 0,
+                'credits_remaining' => 999999,
+                'credits_limit'     => 999999,
+                'resets_at'         => gmdate( 'Y-m-01\T00:00:00\Z', strtotime( 'first day of next month' ) ),
+            ] );
+            return true;
+        }
+
+        if ( '' === $key ) {
+            return new WP_Error( 'invalid_license', self::user_message( 'invalid_license' ) );
+        }
+
+        // Any other key in mock mode: treat as standard.
+        self::cache_quota_from_response( [
+            'valid'             => true,
+            'plan'              => 'standard',
+            'credits_used'      => 0,
+            'credits_remaining' => 1500,
+            'credits_limit'     => 1500,
+            'resets_at'         => gmdate( 'Y-m-01\T00:00:00\Z', strtotime( 'first day of next month' ) ),
+        ] );
+        return true;
+    }
+
+    private static function maybe_mock_generate( array $body ) {
+        // Mocks only when explicitly enabled. In production (including the
+        // license-less free tier) requests go to the live proxy, which meters
+        // the free tier by site URL.
+        if ( ! self::mock_enabled() ) {
+            return null;
+        }
+
+        $token = self::bearer_token();
+        if ( self::TEST_KEY === $token || ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE ) ) {
+            return self::mock_generate_response( $body, 'max', 999999 );
+        }
+
+        if ( '' === $token ) {
+            return self::mock_generate_response( $body, 'free', 10 );
+        }
+
+        return self::mock_generate_response( $body, 'standard', 1500 );
+    }
+
+    private static function mock_generate_response( array $body, $plan, $limit ) {
+        static $used = null;
+        if ( null === $used ) {
+            $used = (int) get_transient( 'altpost_mock_usage_' . gmdate( 'Y_m' ) );
+        }
+
+        if ( $used >= $limit ) {
+            return new WP_Error(
+                'quota_exceeded',
+                self::user_message( 'quota_exceeded', [
+                    'resets_at' => gmdate( 'Y-m-01\T00:00:00\Z', strtotime( 'first day of next month' ) ),
+                ] ),
+                [
+                    'retryable' => false,
+                    'resets_at' => gmdate( 'Y-m-01\T00:00:00\Z', strtotime( 'first day of next month' ) ),
+                ]
+            );
+        }
+
+        $used++;
+        set_transient( 'altpost_mock_usage_' . gmdate( 'Y_m' ), $used, MONTH_IN_SECONDS );
+
+        $alt = __( 'Mock alt text — navy leather boat shoes with white laces (sandbox)', 'altpost' );
+        if ( ! empty( $body['context'] ) ) {
+            $alt = sprintf(
+                /* translators: %s: context snippet */
+                __( 'Mock alt for: %s', 'altpost' ),
+                mb_substr( (string) $body['context'], 0, 80 )
+            );
+        }
+
+        $out = [
+            'alt'               => $alt,
+            'credits_used'      => $used,
+            'credits_remaining' => max( 0, $limit - $used ),
+            'credits_limit'     => $limit,
+            'plan'              => $plan,
+            'provider_used'     => 'gemini',
+            'model_used'        => 'gemini-1.5-flash',
+            'request_id'        => 'mock_' . wp_generate_password( 8, false ),
+            'resets_at'         => gmdate( 'Y-m-01\T00:00:00\Z', strtotime( 'first day of next month' ) ),
+        ];
+
+        if ( ! empty( $body['want_full'] ) ) {
+            $out['title']       = __( 'Mock Image Title', 'altpost' );
+            $out['description'] = __( 'Mock image description generated in sandbox mode.', 'altpost' );
+        }
+
+        return $out;
+    }
+}
