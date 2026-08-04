@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name: AltPost
+ * Plugin Name: AltPost – Free AI Alt Text, No API Keys
  * Plugin URI:  https://a63.ai/altpost
  * Description: Generate accessible AI alt text for WordPress media without needing your own API keys. (WordPress.org free edition)
- * Version:     7.0.7
+ * Version:     7.0.8
  * Author:      A63 Digital Limited
  * Author URI:  https://a63digital.com/
  * License:     GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/includes/edition.php';
 require_once __DIR__ . '/includes/class-altpost-edition.php';
 
-define( 'ALTPOST_VERSION', '7.0.7' );
+define( 'ALTPOST_VERSION', '7.0.8' );
 define( 'ALTPOST_FILE', __FILE__ );
 define( 'ALTPOST_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ALTPOST_URL', plugin_dir_url( __FILE__ ) );

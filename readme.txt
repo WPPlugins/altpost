@@ -1,10 +1,10 @@
-=== AltPost ===
+=== AltPost – Free AI Alt Text, No API Keys ===
 Contributors: a63digital
 Tags: accessibility, seo, alt text, ai, images
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.0
-Stable tag: 7.0.7
+Stable tag: 7.0.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,9 @@ No. Everything in this WordPress.org zip is fully usable. The free tier limit is
 No. Marketing updates are optional. Email registration is only used to identify your free-tier site for credit tracking.
 
 == Changelog ==
+
+= 7.0.8 =
+* Clearer WordPress.org plugin title: AltPost – Free AI Alt Text, No API Keys
 
 = 7.0.7 =
 * WordPress.org Guideline 5: no local plan/license locks on features shipped in the free build (API credit quotas remain).
