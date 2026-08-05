@@ -483,7 +483,7 @@ jQuery(function ($) {
             nonce: ALTPOST.nonce,
             page: page,
             per_page: 20,
-            sort: $('#altpost-queue-sort').val() || 'oldest'
+            sort: $('#altpost-queue-sort').val() || 'newest'
         }).done(function (resp) {
             if (!resp || !resp.success || !resp.data) {
                 $('#altpost-queue-body').html('<tr class="altpost-empty-row"><td colspan="5">' + escapeHtml(ALTPOST.i18n.failed || 'Failed') + '</td></tr>');
@@ -610,7 +610,7 @@ jQuery(function ($) {
             action: 'altpost_run_batch',
             nonce:  ALTPOST.nonce,
             size:   size,
-            sort:   $('#altpost-queue-sort').val() || 'oldest',
+            sort:   $('#altpost-queue-sort').val() || 'newest',
             fresh:  freshRun ? 1 : 0
         };
         if (freshRun) {

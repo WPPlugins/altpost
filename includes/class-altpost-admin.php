@@ -20,6 +20,9 @@ class ALTPOST_Admin {
             add_action( 'admin_notices', [ 'ALTPOST_Paddle', 'maybe_admin_notice' ] );
         }
 
+        // Hide other plugins' admin notices on AltPost screens.
+        add_action( 'in_admin_header', [ $this, 'suppress_foreign_admin_notices' ], 1 );
+
         // AJAX handlers.
         add_action( 'wp_ajax_altpost_run_batch',       [ $this, 'ajax_run_batch' ] );
         add_action( 'wp_ajax_altpost_queue_preview',   [ $this, 'ajax_queue_preview' ] );
@@ -68,13 +71,63 @@ class ALTPOST_Admin {
     }
 
     /**
-     * Add a "Settings" link on the Plugins list page.
+     * Add Settings / Upgrade links on the Plugins list page.
+     *
+     * @param array $links Existing action links.
+     * @return array
      */
     public function plugin_action_links( $links ) {
-        $url = admin_url( 'admin.php?page=altpost-settings' );
-        $settings_link = '<a href="' . esc_url( $url ) . '">' . esc_html__( 'Settings', 'altpost' ) . '</a>';
-        array_unshift( $links, $settings_link );
-        return $links;
+        $extra = [
+            '<a href="' . esc_url( admin_url( 'admin.php?page=altpost-settings' ) ) . '">' . esc_html__( 'Settings', 'altpost' ) . '</a>',
+        ];
+
+        // Soft upsell on WordPress.org free edition (and unpaid Pro installs).
+        $show_upgrade = ALTPOST_Edition::is_org() || ! ALTPOST_License::has_paid_license();
+        if ( $show_upgrade ) {
+            if ( ALTPOST_Edition::is_org() ) {
+                $upgrade_url = ALTPOST_Edition::pro_url( 'plugins_list' );
+                $extra[]     = '<a href="' . esc_url( $upgrade_url ) . '" target="_blank" rel="noopener"><strong>' . esc_html__( 'Upgrade to Pro', 'altpost' ) . '</strong></a>';
+            } else {
+                $extra[] = '<a href="' . esc_url( ALTPOST_Edition::pricing_admin_url() ) . '"><strong>' . esc_html__( 'Upgrade to Pro', 'altpost' ) . '</strong></a>';
+            }
+        }
+
+        return array_merge( $extra, $links );
+    }
+
+    /**
+     * Whether the current admin screen is an AltPost page.
+     *
+     * @return bool
+     */
+    private function is_altpost_admin_screen() {
+        if ( empty( $_GET['page'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen check.
+            return false;
+        }
+
+        $page = sanitize_key( wp_unslash( $_GET['page'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+        return 0 === strpos( $page, 'altpost' );
+    }
+
+    /**
+     * Remove other plugins' admin notices on AltPost screens; keep ours.
+     */
+    public function suppress_foreign_admin_notices() {
+        if ( ! $this->is_altpost_admin_screen() ) {
+            return;
+        }
+
+        remove_all_actions( 'admin_notices' );
+        remove_all_actions( 'all_admin_notices' );
+        remove_all_actions( 'user_admin_notices' );
+        remove_all_actions( 'network_admin_notices' );
+
+        add_action( 'admin_notices', [ $this, 'maybe_show_setup_notice' ] );
+        add_action( 'admin_notices', [ $this, 'maybe_show_quota_notice' ] );
+        if ( ALTPOST_Edition::has_module( 'paddle' ) && class_exists( 'ALTPOST_Paddle' ) ) {
+            add_action( 'admin_notices', [ 'ALTPOST_Paddle', 'maybe_admin_notice' ] );
+        }
     }
 
     /**
@@ -605,7 +658,7 @@ class ALTPOST_Admin {
         if ( ! $can ) {
             echo '<p class="description" style="color:#d63638;">'
                 . esc_html__( 'Requires Standard or Max plan.', 'altpost' )
-                . ' <a href="' . esc_url( admin_url( 'admin.php?page=altpost-pricing' ) ) . '">'
+                . ' <a href="' . esc_url( ALTPOST_Edition::pricing_admin_url() ) . '">'
                 . esc_html__( 'Upgrade', 'altpost' ) . ' &rarr;</a></p>';
         } else {
             echo '<p class="description">' . esc_html__( 'Fills the WordPress attachment Title (max 60 chars) and Description (1-2 sentences) at the same time as alt text. Uses one API call so cost is the same.', 'altpost' ) . '</p>';
@@ -682,7 +735,7 @@ class ALTPOST_Admin {
         if ( ! $can ) {
             echo '<p class="description" style="color:#d63638;">'
                 . esc_html__( 'Requires Max plan.', 'altpost' )
-                . ' <a href="' . esc_url( admin_url( 'admin.php?page=altpost-pricing' ) ) . '">'
+                . ' <a href="' . esc_url( ALTPOST_Edition::pricing_admin_url() ) . '">'
                 . esc_html__( 'Upgrade', 'altpost' ) . ' &rarr;</a></p>';
             return;
         }
@@ -719,7 +772,7 @@ class ALTPOST_Admin {
         if ( ! $can ) {
             echo '<p class="description" style="color:#d63638;">'
                 . esc_html__( 'Requires Max plan.', 'altpost' )
-                . ' <a href="' . esc_url( admin_url( 'admin.php?page=altpost-pricing' ) ) . '">'
+                . ' <a href="' . esc_url( ALTPOST_Edition::pricing_admin_url() ) . '">'
                 . esc_html__( 'Upgrade', 'altpost' ) . ' &rarr;</a></p>';
         } else {
             $info = class_exists( 'ALTPOST_Broken' ) ? ALTPOST_Broken::get_last_scan_info() : null;
@@ -888,13 +941,13 @@ class ALTPOST_Admin {
                     </label>
                     <?php
                     $opts_for_sort = get_option( ALTPOST_OPTIONS_KEY, [] );
-                    $current_sort  = $opts_for_sort['queue_sort'] ?? 'oldest';
+                    $current_sort  = $opts_for_sort['queue_sort'] ?? 'newest';
                     ?>
                     <label>
                         <?php esc_html_e( 'Process order', 'altpost' ); ?>
                         <select id="altpost-queue-sort">
-                            <option value="oldest"   <?php selected( $current_sort, 'oldest' ); ?>><?php esc_html_e( 'Oldest uploads first', 'altpost' ); ?></option>
                             <option value="newest"   <?php selected( $current_sort, 'newest' ); ?>><?php esc_html_e( 'Newest uploads first', 'altpost' ); ?></option>
+                            <option value="oldest"   <?php selected( $current_sort, 'oldest' ); ?>><?php esc_html_e( 'Oldest uploads first', 'altpost' ); ?></option>
                             <option value="modified" <?php selected( $current_sort, 'modified' ); ?>><?php esc_html_e( 'Recently modified', 'altpost' ); ?></option>
                             <option value="random"   <?php selected( $current_sort, 'random' ); ?>><?php esc_html_e( 'Random', 'altpost' ); ?></option>
                         </select>
@@ -1109,7 +1162,7 @@ class ALTPOST_Admin {
             return;
         }
 
-        $pricing_url = admin_url( 'admin.php?page=altpost-pricing' );
+        $pricing_url = ALTPOST_Edition::pricing_admin_url();
         $class       = $pct >= 100 ? 'notice-error' : 'notice-warning';
         ?>
         <div class="notice <?php echo esc_attr( $class ); ?>">
@@ -1569,7 +1622,7 @@ class ALTPOST_Admin {
                 <div class="altpost-panel" style="border-left:4px solid #8c5fc5;">
                     <h2><?php esc_html_e( 'Image Manager — Max plan feature', 'altpost' ); ?></h2>
                     <p><?php esc_html_e( 'Search any page, post, or product, then view and swap every image used on it without opening the editor. Saves agencies hours per project.', 'altpost' ); ?></p>
-                    <p><a href="<?php echo esc_url( admin_url( 'admin.php?page=altpost-pricing' ) ); ?>" class="button button-primary"><?php esc_html_e( 'Upgrade to Max', 'altpost' ); ?></a></p>
+                    <p><a href="<?php echo esc_url( ALTPOST_Edition::pricing_admin_url() ); ?>" class="button button-primary"><?php esc_html_e( 'Upgrade to Max', 'altpost' ); ?></a></p>
                 </div>
             <?php else : ?>
                 <div class="altpost-panel">
@@ -1629,7 +1682,7 @@ class ALTPOST_Admin {
                 <div class="altpost-panel" style="border-left:4px solid #8c5fc5;">
                     <h2><?php esc_html_e( 'Broken Image Scanner — Max plan feature', 'altpost' ); ?></h2>
                     <p><?php esc_html_e( 'Find every broken image on your site: missing files, deleted attachments, and orphan references. Especially useful for agencies inheriting old sites.', 'altpost' ); ?></p>
-                    <p><a href="<?php echo esc_url( admin_url( 'admin.php?page=altpost-pricing' ) ); ?>" class="button button-primary"><?php esc_html_e( 'Upgrade to Max', 'altpost' ); ?></a></p>
+                    <p><a href="<?php echo esc_url( ALTPOST_Edition::pricing_admin_url() ); ?>" class="button button-primary"><?php esc_html_e( 'Upgrade to Max', 'altpost' ); ?></a></p>
                 </div>
             <?php else : ?>
                 <div class="altpost-panel">
@@ -1841,7 +1894,7 @@ class ALTPOST_Admin {
         if ( ALTPOST_Edition::is_org() ) {
             $tabs['upgrade'] = [ 'label' => __( 'Upgrade', 'altpost' ), 'url' => admin_url( 'admin.php?page=altpost-upgrade' ) ];
         } else {
-            $tabs['pricing'] = [ 'label' => __( 'Pricing', 'altpost' ), 'url' => admin_url( 'admin.php?page=altpost-pricing' ) ];
+            $tabs['pricing'] = [ 'label' => __( 'Pricing', 'altpost' ), 'url' => ALTPOST_Edition::pricing_admin_url() ];
             $tabs['license'] = [ 'label' => __( 'License', 'altpost' ), 'url' => admin_url( 'admin.php?page=altpost-license' ) ];
         }
 

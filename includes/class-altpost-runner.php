@@ -56,13 +56,13 @@ class ALTPOST_Runner {
      *
      * @param bool   $overwrite  If true, include images that already have alt text.
      * @param string $sort       Order strategy:
-     *                            - 'oldest'   (default) — oldest uploads first (ID ASC)
-     *                            - 'newest'             — newest uploads first (ID DESC)
+     *                            - 'newest'  (default) — newest uploads first (ID DESC)
+     *                            - 'oldest'             — oldest uploads first (ID ASC)
      *                            - 'modified'           — most recently modified first
      *                            - 'random'             — random order
      * @return array Array of attachment IDs.
      */
-    public static function build_queue( $overwrite = false, $sort = 'oldest' ) {
+    public static function build_queue( $overwrite = false, $sort = 'newest' ) {
         global $wpdb;
 
         // Prefix-aware ORDER BY clauses so MySQL never has to guess which
@@ -140,7 +140,7 @@ class ALTPOST_Runner {
      * @param string $sort     Queue sort strategy.
      * @return array{items:array,total:int,page:int,per_page:int,pages:int,credits_remaining:int,default_select_count:int,default_ids:array}
      */
-    public static function get_queue_preview( $page = 1, $per_page = 20, $sort = 'oldest' ) {
+    public static function get_queue_preview( $page = 1, $per_page = 20, $sort = 'newest' ) {
         global $wpdb;
 
         $opts      = get_option( ALTPOST_OPTIONS_KEY, [] );
@@ -148,7 +148,7 @@ class ALTPOST_Runner {
 
         $sort = (string) $sort;
         if ( ! in_array( $sort, [ 'oldest', 'newest', 'modified', 'random' ], true ) ) {
-            $sort = isset( $opts['queue_sort'] ) ? (string) $opts['queue_sort'] : 'oldest';
+            $sort = isset( $opts['queue_sort'] ) ? (string) $opts['queue_sort'] : 'newest';
         }
 
         $q     = self::queue_where( $overwrite );
@@ -265,15 +265,15 @@ class ALTPOST_Runner {
      */
     private static function sort_to_order_clause( $sort, $prefix = '' ) {
         switch ( $sort ) {
-            case 'newest':
-                return 'ORDER BY ' . $prefix . 'ID DESC';
+            case 'oldest':
+                return 'ORDER BY ' . $prefix . 'ID ASC';
             case 'modified':
                 return 'ORDER BY ' . $prefix . 'post_modified DESC';
             case 'random':
                 return 'ORDER BY RAND()';
-            case 'oldest':
+            case 'newest':
             default:
-                return 'ORDER BY ' . $prefix . 'ID ASC';
+                return 'ORDER BY ' . $prefix . 'ID DESC';
         }
     }
 
@@ -294,7 +294,7 @@ class ALTPOST_Runner {
      *
      * @param int         $size  Soft upper bound on items processed this tick.
      * @param string      $sort  'oldest' | 'newest' | 'modified' | 'random'.
-     *                           If empty, falls back to the option, then 'oldest'.
+     *                           If empty, falls back to the option, then 'newest'.
      * @param bool        $fresh If true, force-rebuild the queue regardless of any
      *                           existing transient (used on the first tick of a new
      *                           Run Now click so the new sort actually takes effect).
@@ -313,7 +313,7 @@ class ALTPOST_Runner {
         // Resolve sort: explicit arg > saved option > default.
         $sort = (string) $sort;
         if ( ! in_array( $sort, [ 'oldest', 'newest', 'modified', 'random' ], true ) ) {
-            $sort = isset( $opts['queue_sort'] ) ? (string) $opts['queue_sort'] : 'oldest';
+            $sort = isset( $opts['queue_sort'] ) ? (string) $opts['queue_sort'] : 'newest';
         }
 
         // Persist whichever sort we ended up using so the dashboard dropdown

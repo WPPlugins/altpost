@@ -1,18 +1,18 @@
 === AltPost – Free AI Alt Text, No API Keys ===
 Contributors: a63digital
-Tags: accessibility, seo, alt text, ai, images
+Tags: alt-text, alt-text-generator, accessibility, image-seo, ai
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.0
-Stable tag: 7.0.8
+Stable tag: 7.0.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Generate accessible AI alt text for WordPress media without needing your own API keys.
+Free AI alt text generator for WordPress. Bulk-generate accessible, SEO-ready image alt text — no OpenAI API key needed.
 
 == Description ==
 
-AltPost generates accessible, SEO-ready alt text for your WordPress images. No OpenAI account required — AltPost Managed handles everything behind the scenes. Just install, register your email for the free tier, and run.
+AltPost is a free AI alt text generator for WordPress that writes clear image descriptions and SEO-ready alt text for your media library. There is no API key to create and no OpenAI account to manage — AltPost Managed handles the AI for you. Just install, register your email for the free tier, and run.
 
 Built by A63 Digital, a working WordPress agency in Dublin, Ireland.
 
@@ -25,6 +25,10 @@ Built by A63 Digital, a working WordPress agency in Dublin, Ireland.
 * Filename-as-alt detection (treats `IMG_1234.jpg` as missing)
 * Compatibility with major page builders (Gutenberg, Elementor, Beaver Builder, Divi, WPBakery, Bricks, Oxygen)
 * Cache plugin support (WP Rocket, W3 Total Cache, LiteSpeed Cache, and others)
+
+Use AltPost as an alt text checker: it scans your media library for images with missing alt text or filename-based placeholders such as `IMG_1234.jpg`, then lets you generate proper descriptions for those images in bulk.
+
+Meaningful alt text is required under WCAG 2.1 and the European Accessibility Act (in force since June 2025). AltPost helps WordPress sites meet those accessibility requirements by generating accurate, human-readable alt text at scale.
 
 **Free tier (service credits)**
 
@@ -88,8 +92,16 @@ No. Marketing updates are optional. Email registration is only used to identify 
 
 == Changelog ==
 
+= 7.0.9 =
+* Improved readme description and tags
+
 = 7.0.8 =
 * Clearer WordPress.org plugin title: AltPost – Free AI Alt Text, No API Keys
+* Add “Upgrade to Pro” link on the Plugins screen
+* Plugin directory icons and banners
+* Fix “View plans” links to use Upgrade page on the free edition
+* Hide other plugins’ admin notices on AltPost screens
+* Default image queue order: newest uploads first
 
 = 7.0.7 =
 * WordPress.org Guideline 5: no local plan/license locks on features shipped in the free build (API credit quotas remain).
