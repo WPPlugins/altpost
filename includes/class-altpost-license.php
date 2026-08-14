@@ -22,11 +22,17 @@ class ALTPOST_License {
     ];
 
     const QUOTAS = [
-        'free'     => 10,
-        'standard' => 1500,
-        'max'      => 10000,
+        'free'     => 15,
+        'standard' => 500,
+        'max'      => 5000,
         'agency'   => 25000,
     ];
+
+    /** Free-tier credits in the calendar month of first registration. */
+    const FREE_TIER_FIRST_MONTH = 60;
+
+    /** Free-tier credits for every month after the first. */
+    const FREE_TIER_ONGOING = 15;
 
     const FEATURES = [
         'context_aware'         => [ 'standard', 'max', 'agency' ],
@@ -91,13 +97,22 @@ class ALTPOST_License {
             return 'free';
         }
 
+        // Active/grace without a key is still the free tier (avoid treating plan "free" as Standard).
+        if ( '' === trim( (string) ( $data['key'] ?? '' ) ) ) {
+            return 'free';
+        }
+
         $plan = strtolower( trim( $data['plan'] ) );
+
+        if ( 'free' === $plan || '' === $plan ) {
+            return 'free';
+        }
 
         if ( in_array( $plan, [ 'standard', 'max', 'agency' ], true ) ) {
             return $plan;
         }
 
-        return '' !== $plan ? 'standard' : 'free';
+        return 'standard';
     }
 
     /**
@@ -155,11 +170,42 @@ class ALTPOST_License {
         return isset( $labels[ $plan ] ) ? $labels[ $plan ] : ucfirst( $plan );
     }
 
+    /**
+     * Free-tier monthly credit limit: 60 in the registration calendar month, then 15.
+     *
+     * @return int
+     */
+    public static function free_tier_credit_limit() {
+        $first   = self::FREE_TIER_FIRST_MONTH;
+        $ongoing = self::FREE_TIER_ONGOING;
+        $reg     = self::get_free_registration();
+        $at      = isset( $reg['registered_at'] ) ? (string) $reg['registered_at'] : '';
+
+        if ( '' === $at ) {
+            return $first;
+        }
+
+        $ts = strtotime( $at );
+        if ( ! $ts ) {
+            return $first;
+        }
+
+        if ( gmdate( 'Y-m', $ts ) === gmdate( 'Y-m' ) ) {
+            return $first;
+        }
+
+        return $ongoing;
+    }
+
     public static function plan_credit_limit( $plan ) {
         if ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE ) {
             return 0;
         }
-        return isset( self::QUOTAS[ $plan ] ) ? (int) self::QUOTAS[ $plan ] : self::QUOTAS['free'];
+        $plan = strtolower( (string) $plan );
+        if ( 'free' === $plan || '' === $plan ) {
+            return self::free_tier_credit_limit();
+        }
+        return isset( self::QUOTAS[ $plan ] ) ? (int) self::QUOTAS[ $plan ] : self::FREE_TIER_ONGOING;
     }
 
     public static function monthly_quota() {
@@ -167,12 +213,24 @@ class ALTPOST_License {
             return 0;
         }
 
+        $plan = self::get_plan();
         $info = class_exists( 'ALTPOST_Managed' ) ? ALTPOST_Managed::get_quota_info() : [];
-        if ( ! empty( $info['credits_limit'] ) ) {
-            return (int) $info['credits_limit'];
+        $api  = isset( $info['credits_limit'] ) ? (int) $info['credits_limit'] : 0;
+
+        // Free / org tier: always show at least the published 60/15 schedule.
+        if ( ! self::has_paid_license() || 'free' === $plan ) {
+            $local = self::free_tier_credit_limit();
+            if ( $api <= 0 || $api < $local ) {
+                return $local;
+            }
+            return $api;
         }
 
-        return self::plan_credit_limit( self::get_plan() );
+        if ( $api > 0 ) {
+            return $api;
+        }
+
+        return self::plan_credit_limit( $plan );
     }
 
     public static function monthly_usage() {
@@ -214,13 +272,7 @@ class ALTPOST_License {
             return PHP_INT_MAX;
         }
 
-        if ( class_exists( 'ALTPOST_Managed' ) ) {
-            $info = ALTPOST_Managed::get_quota_info();
-            if ( isset( $info['credits_remaining'] ) ) {
-                return max( 0, (int) $info['credits_remaining'] );
-            }
-        }
-
+        // Always derive from limit − used so first-month remaps stay consistent with the UI.
         return max( 0, $quota - self::monthly_usage() );
     }
 

@@ -230,6 +230,55 @@ class ALTPOST_Runner {
     }
 
     /**
+     * Queue preview for an explicit ID list (e.g. health-score filters).
+     *
+     * @param int[] $ids      Attachment IDs.
+     * @param int   $page     Page number.
+     * @param int   $per_page Per page.
+     * @return array
+     */
+    public static function get_queue_preview_for_ids( array $ids, $page = 1, $per_page = 20 ) {
+        $ids      = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+        $total    = count( $ids );
+        $page     = max( 1, (int) $page );
+        $per_page = max( 1, min( 50, (int) $per_page ) );
+        $pages    = max( 1, (int) ceil( max( 1, $total ) / $per_page ) );
+        if ( $page > $pages ) {
+            $page = $pages;
+        }
+        $slice = array_slice( $ids, ( $page - 1 ) * $per_page, $per_page );
+
+        $items = [];
+        foreach ( $slice as $id ) {
+            $items[] = [
+                'id'       => $id,
+                'thumb'    => (string) ( wp_get_attachment_image_url( $id, 'thumbnail' ) ?: '' ),
+                'filename' => wp_basename( get_attached_file( $id ) ?: '' ),
+                'title'    => get_the_title( $id ),
+                'alt'      => (string) get_post_meta( $id, '_wp_attachment_image_alt', true ),
+            ];
+        }
+
+        $remaining         = ALTPOST_License::remaining_quota();
+        $credits_remaining = ( PHP_INT_MAX === $remaining ) ? -1 : max( 0, (int) $remaining );
+        $default_select    = ( $credits_remaining < 0 ) ? min( 25, $total ) : min( $credits_remaining, $total );
+
+        return [
+            'items'                => $items,
+            'total'                => $total,
+            'page'                 => $page,
+            'per_page'             => $per_page,
+            'pages'                => $pages,
+            'credits_remaining'    => $credits_remaining,
+            'default_select_count' => $default_select,
+            'default_ids'          => array_slice( $ids, 0, $default_select ),
+            'sort'                 => 'newest',
+            'overwrite'            => true,
+            'health_filter'        => true,
+        ];
+    }
+
+    /**
      * Sanitize a client-supplied ID list into a processable queue.
      * Caps length to remaining monthly credits (server-side).
      *
@@ -337,12 +386,15 @@ class ALTPOST_Runner {
                 $queue = self::build_queue( $overwrite, $sort );
             }
 
+            $batch_id = class_exists( 'ALTPOST_History' ) ? ALTPOST_History::begin_batch() : '';
+
             $totals = [
                 'total'      => count( $queue ),
                 'processed'  => 0,
                 'succeeded'  => 0,
                 'failed'     => 0,
                 'started_at' => time(),
+                'batch_id'   => $batch_id,
             ];
             set_transient( self::QUEUE_KEY, $queue, 6 * HOUR_IN_SECONDS );
             update_option( self::TOTALS_KEY, $totals, false );
@@ -386,40 +438,23 @@ class ALTPOST_Runner {
                 break;
             }
 
-            $id = array_shift( $queue );
-            $r  = self::process_single( $id, $overwrite );
+            $id   = array_shift( $queue );
+            $rows = self::process_for_tick( $id, $overwrite );
 
-            $filename = wp_basename( get_attached_file( $id ) ?: '' );
-
-            if ( is_wp_error( $r ) ) {
-                $err_code = $r->get_error_code();
-                if ( 'quota_exceeded' === $err_code ) {
+            $quota_hit = false;
+            foreach ( $rows as $row ) {
+                if ( ! empty( $row['quota_hit'] ) || ( isset( $row['code'] ) && 'quota_exceeded' === $row['code'] ) ) {
                     $totals['quota_reached'] = true;
+                    $quota_hit = true;
                 }
-                $row = [
-                    'id'       => $id,
-                    'status'   => 'failed',
-                    'msg'      => $r->get_error_message(),
-                    'code'     => $err_code,
-                    'thumb'    => wp_get_attachment_image( $id, 'thumbnail' ),
-                    'filename' => $filename,
-                ];
-                $totals['failed']++;
-                if ( 'quota_exceeded' === $err_code ) {
-                    break;
+                if ( 'failed' === ( $row['status'] ?? '' ) || 'incomplete' === ( $row['status'] ?? '' ) ) {
+                    $totals['failed']++;
+                } else {
+                    $totals['succeeded']++;
                 }
-            } else {
-                $row = [
-                    'id'       => $id,
-                    'status'   => 'updated',
-                    'alt'      => $r,
-                    'thumb'    => wp_get_attachment_image( $id, 'thumbnail' ),
-                    'filename' => $filename,
-                ];
-                $totals['succeeded']++;
+                $tick_results[] = $row;
             }
 
-            $tick_results[]      = $row;
             $totals['processed'] = (int) $totals['processed'] + 1;
             $count++;
 
@@ -427,6 +462,10 @@ class ALTPOST_Runner {
             // consistent and the UI counter stays accurate on reconnect.
             set_transient( self::QUEUE_KEY, $queue, 6 * HOUR_IN_SECONDS );
             update_option( self::TOTALS_KEY, $totals, false );
+
+            if ( $quota_hit ) {
+                break;
+            }
         }
 
         // Append this tick's rows to the stored results (newest first) and
@@ -444,6 +483,13 @@ class ALTPOST_Runner {
 
         self::lock_release();
 
+        // Clear a stale quota_reached flag once credits are available again
+        // (e.g. after remapping legacy free-tier limit 10 → 60).
+        if ( ! empty( $totals['quota_reached'] ) && ALTPOST_License::has_quota() ) {
+            $totals['quota_reached'] = false;
+            update_option( self::TOTALS_KEY, $totals, false );
+        }
+
         // Library-wide progress — percent of attachments that now have alt text.
         $stats    = ALTPOST_Stats::get_stats();
         $progress = $stats['total'] > 0 ? (int) round( ( $stats['with_alt'] / $stats['total'] ) * 100 ) : 0;
@@ -456,6 +502,13 @@ class ALTPOST_Runner {
         // If the queue is empty, fire completion hook (clears builder caches).
         $done = empty( $queue );
         if ( $done ) {
+            if ( class_exists( 'ALTPOST_History' ) ) {
+                $bid = isset( $totals['batch_id'] ) ? (string) $totals['batch_id'] : ALTPOST_History::current_batch_id();
+                ALTPOST_History::finish_batch( $bid, $totals );
+            }
+            if ( class_exists( 'ALTPOST_Health' ) ) {
+                ALTPOST_Health::clear_cache();
+            }
             do_action( 'altpost_batch_complete' );
         }
 
@@ -479,13 +532,213 @@ class ALTPOST_Runner {
     }
 
     /**
-     * Process a single attachment: fetch, generate, update.
+     * Process one queue item into one or more result rows (multi-language expands rows).
      *
      * @param int  $id              Attachment ID.
-     * @param bool $force_overwrite Overwrite existing alt text.
+     * @param bool $force_overwrite Overwrite flag.
+     * @return array<int,array>
+     */
+    public static function process_for_tick( $id, $force_overwrite = false ) {
+        $id       = (int) $id;
+        $filename = wp_basename( get_attached_file( $id ) ?: '' );
+        $thumb    = wp_get_attachment_image( $id, 'thumbnail' );
+
+        $langs = class_exists( 'ALTPOST_Multilingual' ) && ALTPOST_Multilingual::is_active()
+            ? ALTPOST_Multilingual::enabled_languages_for_generation()
+            : [];
+
+        if ( count( $langs ) > 1 ) {
+            return self::process_multilingual( $id, $force_overwrite, $langs, $filename, $thumb );
+        }
+
+        $lang = ! empty( $langs[0] ) ? $langs[0] : '';
+        $r    = self::process_single( $id, $force_overwrite, $lang );
+
+        if ( is_wp_error( $r ) ) {
+            return [
+                [
+                    'id'       => $id,
+                    'status'   => 'failed',
+                    'msg'      => $r->get_error_message(),
+                    'code'     => $r->get_error_code(),
+                    'thumb'    => $thumb,
+                    'filename' => $filename,
+                    'lang'     => $lang,
+                    'quota_hit'=> ( 'quota_exceeded' === $r->get_error_code() ),
+                ],
+            ];
+        }
+
+        return [
+            [
+                'id'       => $id,
+                'status'   => 'updated',
+                'alt'      => $r,
+                'thumb'    => $thumb,
+                'filename' => $filename,
+                'lang'     => $lang,
+            ],
+        ];
+    }
+
+    /**
+     * Generate alt text for each selected language. Does not leave a silent partial set:
+     * missing languages are stored on `_altpost_ml_pending` for the resume filter.
+     *
+     * @param int      $id              Attachment ID.
+     * @param bool     $force_overwrite Overwrite.
+     * @param string[] $langs           Language codes.
+     * @param string   $filename        Basename.
+     * @param string   $thumb           Thumbnail HTML.
+     * @return array<int,array>
+     */
+    public static function process_multilingual( $id, $force_overwrite, array $langs, $filename = '', $thumb = '' ) {
+        $id    = (int) $id;
+        $rows  = [];
+        $done  = [];
+        $pending_before = class_exists( 'ALTPOST_Multilingual' )
+            ? ALTPOST_Multilingual::get_pending_languages( $id )
+            : [];
+
+        // Resume: only missing languages when pending meta exists.
+        if ( ! empty( $pending_before ) ) {
+            $langs = array_values( array_intersect( $langs, $pending_before ) );
+            if ( empty( $langs ) ) {
+                ALTPOST_Multilingual::set_pending_languages( $id, [] );
+                return [
+                    [
+                        'id'       => $id,
+                        'status'   => 'updated',
+                        'alt'      => __( 'Multilingual set already complete.', 'altpost' ),
+                        'thumb'    => $thumb,
+                        'filename' => $filename,
+                        'lang'     => '',
+                    ],
+                ];
+            }
+        }
+
+        $needed = count( $langs );
+        $remaining = ALTPOST_License::remaining_quota();
+        if ( PHP_INT_MAX !== $remaining && $remaining < $needed ) {
+            // Do not start a partial set when we already know credits are insufficient.
+            ALTPOST_Multilingual::set_pending_languages( $id, $langs );
+            return [
+                [
+                    'id'        => $id,
+                    'status'    => 'incomplete',
+                    'msg'       => sprintf(
+                        /* translators: 1: needed credits, 2: remaining credits */
+                        __( 'Need %1$d credits for all languages; %2$d remaining. Resume when quota resets.', 'altpost' ),
+                        $needed,
+                        max( 0, $remaining )
+                    ),
+                    'code'      => 'quota_exceeded',
+                    'thumb'     => $thumb,
+                    'filename'  => $filename,
+                    'lang'      => '',
+                    'quota_hit' => true,
+                    'missing'   => $langs,
+                ],
+            ];
+        }
+
+        foreach ( $langs as $lang ) {
+            if ( ! ALTPOST_License::has_quota() ) {
+                $missing = array_values( array_diff( $langs, $done ) );
+                ALTPOST_Multilingual::set_pending_languages( $id, $missing );
+                $rows[] = [
+                    'id'        => $id,
+                    'status'    => 'incomplete',
+                    'msg'       => sprintf(
+                        /* translators: %s: comma-separated language codes */
+                        __( 'Credits exhausted. Missing languages: %s. Use the Resume incomplete filter.', 'altpost' ),
+                        implode( ', ', $missing )
+                    ),
+                    'code'      => 'quota_exceeded',
+                    'thumb'     => $thumb,
+                    'filename'  => $filename,
+                    'lang'      => $lang,
+                    'quota_hit' => true,
+                    'missing'   => $missing,
+                ];
+                break;
+            }
+
+            $r = self::process_single( $id, $force_overwrite, $lang );
+            if ( is_wp_error( $r ) ) {
+                if ( 'quota_exceeded' === $r->get_error_code() ) {
+                    $missing = array_values( array_diff( $langs, $done ) );
+                    ALTPOST_Multilingual::set_pending_languages( $id, $missing );
+                    $rows[] = [
+                        'id'        => $id,
+                        'status'    => 'incomplete',
+                        'msg'       => $r->get_error_message(),
+                        'code'      => 'quota_exceeded',
+                        'thumb'     => $thumb,
+                        'filename'  => $filename,
+                        'lang'      => $lang,
+                        'quota_hit' => true,
+                        'missing'   => $missing,
+                    ];
+                    break;
+                }
+                if ( 'has_alt' === $r->get_error_code() ) {
+                    $done[] = $lang;
+                    $rows[] = [
+                        'id'       => $id,
+                        'status'   => 'skipped',
+                        'alt'      => ALTPOST_Multilingual::get_alt( $id, $lang ),
+                        'thumb'    => $thumb,
+                        'filename' => $filename,
+                        'lang'     => $lang,
+                    ];
+                    continue;
+                }
+                $rows[] = [
+                    'id'       => $id,
+                    'status'   => 'failed',
+                    'msg'      => $r->get_error_message(),
+                    'code'     => $r->get_error_code(),
+                    'thumb'    => $thumb,
+                    'filename' => $filename,
+                    'lang'     => $lang,
+                ];
+                continue;
+            }
+
+            $done[] = $lang;
+            $rows[] = [
+                'id'       => $id,
+                'status'   => 'updated',
+                'alt'      => $r,
+                'thumb'    => $thumb,
+                'filename' => $filename,
+                'lang'     => $lang,
+            ];
+        }
+
+        $missing = array_values( array_diff( $langs, $done ) );
+        if ( empty( $missing ) ) {
+            ALTPOST_Multilingual::set_pending_languages( $id, [] );
+        } elseif ( empty( array_filter( $rows, static function ( $row ) {
+            return ! empty( $row['quota_hit'] );
+        } ) ) ) {
+            ALTPOST_Multilingual::set_pending_languages( $id, $missing );
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Process a single attachment: fetch, generate, update.
+     *
+     * @param int    $id              Attachment ID.
+     * @param bool   $force_overwrite Overwrite existing alt text.
+     * @param string $lang            Language code (empty = settings / default).
      * @return string|WP_Error  Generated alt text on success.
      */
-    public static function process_single( $id, $force_overwrite = false ) {
+    public static function process_single( $id, $force_overwrite = false, $lang = '' ) {
         $id = (int) $id;
 
         if ( ! ALTPOST_License::can_generate() ) {
@@ -499,9 +752,21 @@ class ALTPOST_Runner {
             return new WP_Error( 'not_image', __( 'Not an image attachment.', 'altpost' ) );
         }
 
+        if ( class_exists( 'ALTPOST_Health' ) && ALTPOST_Health::is_decorative( $id ) ) {
+            return new WP_Error( 'decorative', __( 'Decorative images are skipped in every language.', 'altpost' ) );
+        }
+
         $opts            = get_option( ALTPOST_OPTIONS_KEY, [] );
         $ignore_file_alt = ! empty( $opts['ignore_filename_alt'] );
-        $existing_alt    = get_post_meta( $id, '_wp_attachment_image_alt', true );
+
+        if ( '' === $lang && class_exists( 'ALTPOST_Multilingual' ) && ALTPOST_Multilingual::is_active() ) {
+            $enabled = ALTPOST_Multilingual::enabled_languages_for_generation();
+            $lang    = $enabled[0] ?? ALTPOST_Multilingual::default_language();
+        }
+
+        $existing_alt = class_exists( 'ALTPOST_Multilingual' ) && '' !== $lang
+            ? ALTPOST_Multilingual::get_alt( $id, $lang )
+            : (string) get_post_meta( $id, '_wp_attachment_image_alt', true );
 
         if ( ! $force_overwrite && is_string( $existing_alt ) && '' !== $existing_alt ) {
             if ( ! ( $ignore_file_alt && self::is_filename_like( $id, $existing_alt ) ) ) {
@@ -517,79 +782,75 @@ class ALTPOST_Runner {
             return new WP_Error( 'no_url', __( 'Unable to resolve image URL.', 'altpost' ) );
         }
 
-        // Resolve all usage contexts (parent post, featured images,
-        // product galleries, Elementor refs, optional deep scan).
         $context = ! empty( $opts['use_context'] ) && class_exists( 'ALTPOST_Context' )
             ? ALTPOST_Context::resolve( $id )
             : null;
 
-        // Decide which generation mode to use.
         $generate_full = ! empty( $opts['generate_title_desc'] )
-                      && ALTPOST_License::can( 'title_description' );
+                      && ( '' === $lang || ( class_exists( 'ALTPOST_Multilingual' ) && $lang === ALTPOST_Multilingual::default_language() ) );
 
-        if ( $generate_full ) {
-            $result = ALTPOST_Processor::vision_full( $url, $context );
+        $lang_override = '' !== $lang ? $lang : null;
+        // Title/caption/description are derived from alt locally — never request extra AI fields.
+        $result        = ALTPOST_Processor::vision_payload( $url, $context, false, $lang_override );
 
-            if ( is_wp_error( $result ) ) {
-                if ( self::is_proxy_fatal_error( $result ) ) {
-                    return $result;
-                }
-                $text = ALTPOST_Processor::vision_alt( $url, $context );
-                if ( is_wp_error( $text ) ) {
-                    if ( self::is_proxy_fatal_error( $text ) ) {
-                        return $text;
-                    }
-                    $fallback = ALTPOST_Builders::fallback_from_context( $id, $context );
-                    if ( '' === $fallback ) {
-                        return $text;
-                    }
-                    $text = $fallback;
-                }
-                $result = [ 'alt' => $text, 'title' => '', 'description' => '' ];
+        if ( is_wp_error( $result ) ) {
+            if ( self::is_proxy_fatal_error( $result ) ) {
+                return $result;
             }
-
-            $text = $result['alt'];
-
-            // Save title + description to the attachment post itself.
-            $update_post = [ 'ID' => $id ];
-
-            if ( ! empty( $result['title'] ) ) {
-                $update_post['post_title'] = $result['title'];
-                update_post_meta( $id, '_altpost_prev_title', (string) get_the_title( $id ) );
+            $fallback = ALTPOST_Builders::fallback_from_context( $id, $context );
+            if ( '' === $fallback ) {
+                return $result;
             }
+            $result = [ 'alt' => $fallback, 'title' => '', 'description' => '', 'filename' => '' ];
+        }
 
-            if ( ! empty( $result['description'] ) ) {
-                $existing_post = get_post( $id );
-                $update_post['post_content'] = $result['description'];
-                update_post_meta( $id, '_altpost_prev_description', $existing_post ? (string) $existing_post->post_content : '' );
-            }
+        $text = $result['alt'];
 
-            if ( count( $update_post ) > 1 ) {
-                // Suppress hook recursion in case anything else listens on save_post.
-                wp_update_post( $update_post );
+        self::apply_attachment_seo( $id, $text, $result, $generate_full, $opts );
+
+        $batch_id = '';
+        if ( class_exists( 'ALTPOST_History' ) ) {
+            $batch_id = ALTPOST_History::current_batch_id();
+            if ( '' === $batch_id ) {
+                $batch_id = ALTPOST_History::new_batch_id();
+                ALTPOST_History::upsert_batch_meta(
+                    $batch_id,
+                    [
+                        'status'     => 'completed',
+                        'processed'  => 1,
+                        'succeeded'  => 1,
+                        'credits'    => 1,
+                        'started_at' => time(),
+                        'ended_at'   => time(),
+                        'label'      => __( 'Single image', 'altpost' ),
+                    ]
+                );
             }
+            ALTPOST_History::record( $batch_id, $id, (string) $existing_alt, $text, '', $lang );
         } else {
-            $text = ALTPOST_Processor::vision_alt( $url, $context );
+            update_post_meta( $id, '_altpost_prev_alt', (string) $existing_alt );
+        }
 
-            if ( is_wp_error( $text ) ) {
-                if ( self::is_proxy_fatal_error( $text ) ) {
-                    return $text;
-                }
-                $fallback = ALTPOST_Builders::fallback_from_context( $id, $context );
-                if ( '' === $fallback ) {
-                    return $text;
-                }
-                $text = $fallback;
+        if ( class_exists( 'ALTPOST_Multilingual' ) && '' !== $lang ) {
+            ALTPOST_Multilingual::set_alt( $id, $lang, $text );
+        } else {
+            update_post_meta( $id, '_wp_attachment_image_alt', $text );
+        }
+        update_post_meta( $id, '_altpost_generated_at', time() );
+
+        if ( ! empty( $opts['rename_files'] ) && ! empty( $result['filename'] ) && class_exists( 'ALTPOST_Renamer' )
+            && ( '' === $lang || ( class_exists( 'ALTPOST_Multilingual' ) && $lang === ALTPOST_Multilingual::default_language() ) ) ) {
+            $renamed = ALTPOST_Renamer::rename_attachment( $id, $result['filename'] );
+            if ( ! is_wp_error( $renamed ) ) {
+                update_post_meta( $id, '_altpost_renamed_file', $renamed );
             }
         }
 
-        // Save previous alt for rollback.
-        update_post_meta( $id, '_altpost_prev_alt', (string) $existing_alt );
-        update_post_meta( $id, '_wp_attachment_image_alt', $text );
-        update_post_meta( $id, '_altpost_generated_at', time() );
+        if ( class_exists( 'ALTPOST_Content_Sync' ) && ALTPOST_Content_Sync::is_enabled()
+            && ( '' === $lang || ( class_exists( 'ALTPOST_Multilingual' ) && $lang === ALTPOST_Multilingual::default_language() ) ) ) {
+            ALTPOST_Content_Sync::sync_attachment( $id, $text, $batch_id );
+        }
 
-        // Invalidate caches so the new alt text is not overwritten by stale
-        // object-cache reads (Redis/Memcached) or the media modal's JS state.
         clean_attachment_cache( $id );
         wp_cache_delete( $id, 'post_meta' );
 
@@ -613,14 +874,28 @@ class ALTPOST_Runner {
     /**
      * Rollback to the previously saved alt text.
      */
-    public static function rollback( $id ) {
-        $id = (int) $id;
+    public static function rollback( $id, $lang = '' ) {
+        $id   = (int) $id;
+        $lang = sanitize_text_field( (string) $lang );
 
         if ( ! ALTPOST_License::can_rollback() ) {
             return new WP_Error(
                 'rollback_limit',
                 __( 'Monthly rollback limit reached. Upgrade to Max for unlimited rollbacks.', 'altpost' )
             );
+        }
+
+        if ( class_exists( 'ALTPOST_History' ) ) {
+            $prev = ALTPOST_History::rollback_attachment( $id, $lang );
+            if ( is_wp_error( $prev ) ) {
+                return $prev;
+            }
+            self::rollback_attachment_fields( $id );
+            ALTPOST_License::increment_rollback_usage( 1 );
+            if ( class_exists( 'ALTPOST_Health' ) ) {
+                ALTPOST_Health::clear_cache();
+            }
+            return $prev;
         }
 
         $prev = get_post_meta( $id, '_altpost_prev_alt', true );
@@ -630,11 +905,79 @@ class ALTPOST_Runner {
         }
 
         update_post_meta( $id, '_wp_attachment_image_alt', $prev );
+        self::rollback_attachment_fields( $id );
 
-        // Roll back title and description if we stored them.
-        $prev_title = get_post_meta( $id, '_altpost_prev_title', true );
-        $prev_desc  = get_post_meta( $id, '_altpost_prev_description', true );
-        $update     = [ 'ID' => $id ];
+        clean_attachment_cache( $id );
+        wp_cache_delete( $id, 'post_meta' );
+        ALTPOST_License::increment_rollback_usage( 1 );
+        return $prev;
+    }
+
+    /**
+     * Write attachment Title, Caption, and Description from AI (or from alt).
+     *
+     * Empty caption/description and filename-like titles are always filled.
+     * When "Generate Title, Caption & Description" is on, existing values are replaced.
+     *
+     * @param int                  $id            Attachment ID.
+     * @param string               $alt           Cleaned alt text.
+     * @param array|WP_Error|mixed $result        Vision payload.
+     * @param bool                 $generate_full Whether the API was asked for title/description.
+     * @param array                $opts          Plugin options.
+     */
+    private static function apply_attachment_seo( $id, $alt, $result, $generate_full, $opts ) {
+        $id   = (int) $id;
+        $post = get_post( $id );
+        if ( ! $post || 'attachment' !== $post->post_type ) {
+            return;
+        }
+
+        $api_title = ( is_array( $result ) && ! empty( $result['title'] ) ) ? (string) $result['title'] : '';
+        $api_desc  = ( is_array( $result ) && ! empty( $result['description'] ) ) ? (string) $result['description'] : '';
+        $fields    = ALTPOST_Processor::attachment_seo_fields( $alt, $api_title, $api_desc );
+
+        $force     = $generate_full || ! empty( $opts['generate_title_desc'] );
+        $cur_title = (string) $post->post_title;
+        $cur_cap   = (string) $post->post_excerpt;
+        $cur_desc  = (string) $post->post_content;
+        $update    = [ 'ID' => $id ];
+
+        if ( '' !== $fields['title'] && ( $force || '' === trim( $cur_title ) || ALTPOST_Processor::is_filename_like_text( $cur_title ) ) ) {
+            if ( $fields['title'] !== $cur_title ) {
+                $update['post_title'] = $fields['title'];
+                update_post_meta( $id, '_altpost_prev_title', $cur_title );
+            }
+        }
+
+        if ( '' !== $fields['caption'] && ( $force || '' === trim( $cur_cap ) ) ) {
+            if ( $fields['caption'] !== $cur_cap ) {
+                $update['post_excerpt'] = $fields['caption'];
+                update_post_meta( $id, '_altpost_prev_caption', $cur_cap );
+            }
+        }
+
+        if ( '' !== $fields['description'] && ( $force || '' === trim( $cur_desc ) ) ) {
+            if ( $fields['description'] !== $cur_desc ) {
+                $update['post_content'] = $fields['description'];
+                update_post_meta( $id, '_altpost_prev_description', $cur_desc );
+            }
+        }
+
+        if ( count( $update ) > 1 ) {
+            wp_update_post( $update );
+        }
+    }
+
+    /**
+     * Restore previously stored title, caption, and description for an attachment.
+     *
+     * @param int $id Attachment ID.
+     */
+    private static function rollback_attachment_fields( $id ) {
+        $prev_title   = get_post_meta( $id, '_altpost_prev_title', true );
+        $prev_desc    = get_post_meta( $id, '_altpost_prev_description', true );
+        $prev_caption = get_post_meta( $id, '_altpost_prev_caption', true );
+        $update       = [ 'ID' => (int) $id ];
 
         if ( is_string( $prev_title ) && '' !== $prev_title ) {
             $update['post_title'] = $prev_title;
@@ -642,14 +985,12 @@ class ALTPOST_Runner {
         if ( is_string( $prev_desc ) ) {
             $update['post_content'] = $prev_desc;
         }
+        if ( is_string( $prev_caption ) ) {
+            $update['post_excerpt'] = $prev_caption;
+        }
         if ( count( $update ) > 1 ) {
             wp_update_post( $update );
         }
-
-        clean_attachment_cache( $id );
-        wp_cache_delete( $id, 'post_meta' );
-        ALTPOST_License::increment_rollback_usage( 1 );
-        return $prev;
     }
 
     /**

@@ -36,18 +36,20 @@ jQuery(function ($) {
         var statusClass = 'altpost-status-' + statusText.replace(/\s+/g, '-');
         var alt         = r.alt || r.msg || '';
         var thumb       = r.thumb || '';
+        var lang        = r.lang || '';
 
         // data-status + data-search are read by the search/filter logic below.
-        var searchBlob = (r.id + ' ' + alt + ' ' + statusText).toLowerCase();
+        var searchBlob = (r.id + ' ' + alt + ' ' + statusText + ' ' + lang).toLowerCase();
 
-        return '<tr data-id="' + r.id + '" data-status="' + escapeHtml(statusText) + '" data-search="' + escapeHtml(searchBlob) + '">' +
+        return '<tr data-id="' + r.id + '" data-lang="' + escapeHtml(lang) + '" data-status="' + escapeHtml(statusText) + '" data-search="' + escapeHtml(searchBlob) + '">' +
             '<td class="altpost-thumb">' + thumb + '</td>' +
             '<td>#' + r.id + '</td>' +
+            '<td class="altpost-lang">' + escapeHtml(lang || '—') + '</td>' +
             '<td><div class="altpost-alt" contenteditable="true">' + escapeHtml(alt) + '</div></td>' +
             '<td><span class="' + statusClass + '">' + escapeHtml(statusText) + '</span></td>' +
             '<td>' +
                 '<button class="button altpost-rerun" data-id="' + r.id + '">Re-run</button> ' +
-                '<button class="button altpost-rollback" data-id="' + r.id + '">Rollback</button>' +
+                '<button class="button altpost-rollback" data-id="' + r.id + '" data-lang="' + escapeHtml(lang) + '">Rollback</button>' +
             '</td>' +
         '</tr>';
     }
@@ -55,7 +57,7 @@ jQuery(function ($) {
     function renderResults(rows) {
         var $body = $('#altpost-results');
         if (!rows || !rows.length) {
-            $body.html('<tr class="altpost-empty-row"><td colspan="5">No results yet. Click Start to begin.</td></tr>');
+            $body.html('<tr class="altpost-empty-row"><td colspan="6">No results yet. Click Start to begin.</td></tr>');
             applyResultsFilter();
             return;
         }
@@ -66,7 +68,7 @@ jQuery(function ($) {
         applyResultsFilter();
     }
 
-    // Prepend a tick of new results to the existing feed. Dedupes by id so a
+    // Prepend a tick of new results to the existing feed. Dedupes by id+lang so a
     // re-run on an already-visible image updates in place instead of stacking.
     function prependResults(rows) {
         if (!rows || !rows.length) { return; }
@@ -77,7 +79,13 @@ jQuery(function ($) {
         // Iterate newest-first (rows come from the server in tick order).
         for (var i = rows.length - 1; i >= 0; i--) {
             var r = rows[i];
-            var $existing = $body.find('tr[data-id="' + r.id + '"]');
+            var lang = r.lang || '';
+            var $existing = $body.find('tr[data-id="' + r.id + '"][data-lang="' + lang + '"]');
+            if (!$existing.length && !lang) {
+                $existing = $body.find('tr[data-id="' + r.id + '"]').filter(function () {
+                    return !$(this).attr('data-lang');
+                });
+            }
             var $row = $(rowHtml(r));
 
             if ($existing.length) {
@@ -132,7 +140,7 @@ jQuery(function ($) {
     }
 
     function diffField(label, current, previous) {
-        var changed = (current || '') !== (previous || '');
+        var changed = !!(previous) && (current || '') !== (previous || '');
         var prevBlock = '';
         if (previous && changed) {
             prevBlock = '<div class="altpost-summary-prev"><strong>Was:</strong> <span class="altpost-summary-prev-text">' + escapeHtml(previous) + '</span></div>';
@@ -164,6 +172,7 @@ jQuery(function ($) {
         html += '  <div class="altpost-summary-fields">';
         html += diffField('Alt text',    d.current.alt,         d.previous.alt);
         html += diffField('Title',       d.current.title,       d.previous.title);
+        html += diffField('Caption',     d.current.caption,     d.previous.caption);
         html += diffField('Description', d.current.description, d.previous.description);
         html += '  </div>';
         html += '</div>';
@@ -425,7 +434,11 @@ jQuery(function ($) {
         var $body = $('#altpost-queue-body');
         if (!$body.length) { return; }
         if (!items || !items.length) {
-            $body.html('<tr class="altpost-empty-row"><td colspan="5">' + escapeHtml(ALTPOST.i18n.queue_empty || 'No images need alt text right now.') + '</td></tr>');
+            var emptyMsg = ALTPOST.i18n.queue_empty || 'No images need alt text right now.';
+            if (ALTPOST.health_issue) {
+                emptyMsg = healthFilterMessage('empty');
+            }
+            $body.html('<tr class="altpost-empty-row"><td colspan="5">' + escapeHtml(emptyMsg) + '</td></tr>');
             return;
         }
         var html = items.map(function (item) {
@@ -445,6 +458,163 @@ jQuery(function ($) {
                 '</tr>';
         }).join('');
         $body.html(html);
+    }
+
+    function healthIssueLabel(issue) {
+        issue = issue || ALTPOST.health_issue || '';
+        if (!issue) { return ''; }
+        var labels = ALTPOST.health_labels || {};
+        if (labels[issue]) { return labels[issue]; }
+        var $link = $('.altpost-health-issue-link[data-issue="' + issue + '"]');
+        var fromLab = $link.find('.lab').text();
+        if (fromLab) { return $.trim(fromLab); }
+        if ($link.length) { return $.trim($link.text().replace(/^\d+/, '')); }
+        return issue.replace(/_/g, ' ');
+    }
+
+    function healthFilterMessage(kind, total) {
+        var label = healthIssueLabel();
+        var i18n = ALTPOST.i18n || {};
+        if (kind === 'loading') {
+            return (i18n.health_queue_loading || 'Loading %s images…').replace('%s', label);
+        }
+        if (kind === 'empty') {
+            return (i18n.health_queue_empty || 'No images found with %s.').replace('%s', label);
+        }
+        return (i18n.health_queue_ready || 'Showing %1$s images with %2$s — select and run to update.')
+            .replace('%1$s', String(total || 0))
+            .replace('%2$s', label);
+    }
+
+    function setHealthFilterStatus(msg, isEmpty, isLoading) {
+        var $healthStatus = $('#altpost-health-filter-status');
+        var $queueStatus = $('#altpost-queue-filter-status');
+        if ($healthStatus.length) {
+            $healthStatus.text(msg || '');
+        }
+        if ($queueStatus.length) {
+            if (msg) {
+                $queueStatus
+                    .prop('hidden', false)
+                    .toggleClass('is-empty', !!isEmpty)
+                    .toggleClass('is-loading', !!isLoading)
+                    .text(msg);
+            } else {
+                $queueStatus.prop('hidden', true).removeClass('is-empty is-loading').text('');
+            }
+        }
+    }
+
+    function selectHealthIssue(issue) {
+        $('.altpost-health-issue-link')
+            .removeClass('is-selected')
+            .removeAttr('aria-current');
+        if (!issue) { return; }
+        $('.altpost-health-issue-link[data-issue="' + issue + '"]')
+            .addClass('is-selected')
+            .attr('aria-current', 'true');
+    }
+
+    var pendingOverwriteIssue = '';
+    var overwriteModalLastFocus = null;
+
+    function issueNeedsOverwrite(issue) {
+        if (!issue || issue === 'missing') { return false; }
+        // Filename-like alts can be regenerated without global overwrite when that setting is on.
+        if (issue === 'filename' && ALTPOST.ignore_filename_alt) { return false; }
+        return true;
+    }
+
+    function openOverwriteModal(issue) {
+        var $modal = $('#altpost-overwrite-modal');
+        if (!$modal.length) { return; }
+        pendingOverwriteIssue = issue || '';
+        overwriteModalLastFocus = document.activeElement;
+        var label = healthIssueLabel(issue);
+        var bodyTpl = (ALTPOST.i18n && ALTPOST.i18n.overwrite_body) ||
+            'These images already have alt text (%s). To regenerate and update them in Batch Runner, enable “Replace existing alt text when present” in Settings.';
+        $('#altpost-overwrite-title').text((ALTPOST.i18n && ALTPOST.i18n.overwrite_title) || 'Overwrite existing alt text?');
+        $('#altpost-overwrite-message').text(bodyTpl.replace('%s', label));
+        $('#altpost-overwrite-enable')
+            .prop('disabled', false)
+            .text((ALTPOST.i18n && ALTPOST.i18n.overwrite_enable) || 'Enable overwrite & continue');
+        if (ALTPOST.settings_url) {
+            $('#altpost-overwrite-settings-link').attr('href', ALTPOST.settings_url);
+        }
+        $modal.attr('aria-hidden', 'false').addClass('is-open');
+        setTimeout(function () {
+            $('#altpost-overwrite-enable').trigger('focus');
+        }, 50);
+    }
+
+    function closeOverwriteModal(opts) {
+        opts = opts || {};
+        var $modal = $('#altpost-overwrite-modal');
+        if (!$modal.length) { return; }
+        var pending = pendingOverwriteIssue;
+        $modal.attr('aria-hidden', 'true').removeClass('is-open');
+        pendingOverwriteIssue = '';
+        // If user cancelled before enabling, drop the temporary selection highlight
+        // unless a health filter is already active on the queue.
+        if (!opts.continuing) {
+            if (pending && !ALTPOST.health_issue) {
+                selectHealthIssue('');
+            } else if (ALTPOST.health_issue) {
+                selectHealthIssue(ALTPOST.health_issue);
+            }
+        }
+        if (overwriteModalLastFocus && typeof overwriteModalLastFocus.focus === 'function') {
+            overwriteModalLastFocus.focus();
+        }
+        overwriteModalLastFocus = null;
+    }
+
+    function applyHealthIssueFilter(issue, opts) {
+        opts = opts || {};
+        if (!issue || !$('#altpost-queue-body').length) { return; }
+        selectHealthIssue(issue);
+        if (issueNeedsOverwrite(issue) && !ALTPOST.overwrite) {
+            openOverwriteModal(issue);
+            return;
+        }
+        ALTPOST.health_issue = issue;
+        setHealthFilterStatus(healthFilterMessage('loading'), false, true);
+        if (opts.scroll !== false) {
+            focusBatchRunner();
+        }
+        loadQueue(1, true);
+    }
+
+    function focusBatchRunner() {
+        var $panel = $('#altpost-batch-panel');
+        if (!$panel.length) {
+            $panel = $('#altpost-queue-body').closest('.altpost-panel');
+        }
+        if (!$panel.length) { return; }
+        var top = $panel.offset().top - 40;
+        $('html, body').animate({ scrollTop: top }, 350, function () {
+            if (!$panel.attr('tabindex')) {
+                $panel.attr('tabindex', '-1');
+            }
+            $panel.trigger('focus');
+        });
+    }
+
+    function setQueueLoadingState(msg) {
+        var $body = $('#altpost-queue-body');
+        if (!$body.length) { return; }
+        var text = msg || (ALTPOST.i18n.queue_loading || 'Loading queue…');
+        $body.html(
+            '<tr class="altpost-empty-row altpost-queue-loading"><td colspan="5">' +
+            '<span class="spinner is-active" aria-hidden="true"></span> ' +
+            '<span>' + escapeHtml(text) + '</span>' +
+            '</td></tr>'
+        );
+        $('#altpost-queue-scroll, .altpost-queue-scroll').addClass('is-loading');
+    }
+
+    function clearQueueLoadingState() {
+        $('.altpost-queue-scroll').removeClass('is-loading');
     }
 
     function renderQueuePager() {
@@ -477,16 +647,29 @@ jQuery(function ($) {
             selectedIds = {};
             queueSeeded = false;
         }
-        $('#altpost-queue-body').html('<tr class="altpost-empty-row"><td colspan="5">' + escapeHtml(ALTPOST.i18n.queue_loading || 'Loading queue…') + '</td></tr>');
+        var loadingMsg = ALTPOST.health_issue
+            ? healthFilterMessage('loading')
+            : (ALTPOST.i18n.queue_loading || 'Loading queue…');
+        setQueueLoadingState(loadingMsg);
+        if (ALTPOST.health_issue) {
+            setHealthFilterStatus(loadingMsg, false, true);
+        } else {
+            setHealthFilterStatus('', false, false);
+        }
         $.post(ALTPOST.ajax, {
             action: 'altpost_queue_preview',
             nonce: ALTPOST.nonce,
             page: page,
             per_page: 20,
-            sort: $('#altpost-queue-sort').val() || 'newest'
+            sort: $('#altpost-queue-sort').val() || 'newest',
+            health_issue: ALTPOST.health_issue || ''
         }).done(function (resp) {
+            clearQueueLoadingState();
             if (!resp || !resp.success || !resp.data) {
                 $('#altpost-queue-body').html('<tr class="altpost-empty-row"><td colspan="5">' + escapeHtml(ALTPOST.i18n.failed || 'Failed') + '</td></tr>');
+                if (ALTPOST.health_issue) {
+                    setHealthFilterStatus(ALTPOST.i18n.failed || 'Failed', true, false);
+                }
                 return;
             }
             var d = resp.data;
@@ -506,8 +689,19 @@ jQuery(function ($) {
             renderQueueRows(d.items || []);
             renderQueuePager();
             updateQueueHint();
+            if (ALTPOST.health_issue) {
+                if (!queueMeta.total) {
+                    setHealthFilterStatus(healthFilterMessage('empty'), true, false);
+                } else {
+                    setHealthFilterStatus(healthFilterMessage('ready', queueMeta.total), false, false);
+                }
+            }
         }).fail(function () {
+            clearQueueLoadingState();
             $('#altpost-queue-body').html('<tr class="altpost-empty-row"><td colspan="5">' + escapeHtml(ALTPOST.i18n.network_error || 'Failed') + '</td></tr>');
+            if (ALTPOST.health_issue) {
+                setHealthFilterStatus(ALTPOST.i18n.network_error || 'Failed', true, false);
+            }
         });
     }
 
@@ -573,9 +767,20 @@ jQuery(function ($) {
         if (queuePage < queueMeta.pages) { loadQueue(queuePage + 1, false); }
     });
 
-    // Initial load on Dashboard.
+    // Initial load on Dashboard (gate overwrite-required deep links).
     if ($('#altpost-queue-body').length) {
-        loadQueue(1, true);
+        var deepHealthIssue = ALTPOST.health_issue || '';
+        if (deepHealthIssue && issueNeedsOverwrite(deepHealthIssue) && !ALTPOST.overwrite) {
+            ALTPOST.health_issue = '';
+            loadQueue(1, true);
+            selectHealthIssue(deepHealthIssue);
+            openOverwriteModal(deepHealthIssue);
+        } else {
+            if (deepHealthIssue) {
+                selectHealthIssue(deepHealthIssue);
+            }
+            loadQueue(1, true);
+        }
     }
 
     /* ------------------------------------------------------------
@@ -789,11 +994,15 @@ jQuery(function ($) {
         e.preventDefault();
         if (!confirm(ALTPOST.i18n.confirmRb)) { return; }
         var id = $(this).data('id');
+        var lang = $(this).data('lang') || '';
         var $btn = $(this).prop('disabled', true);
-        $.post(ALTPOST.ajax, { action: 'altpost_rollback_single', nonce: ALTPOST.nonce, id: id }, function (resp) {
+        $.post(ALTPOST.ajax, { action: 'altpost_rollback_single', nonce: ALTPOST.nonce, id: id, lang: lang }, function (resp) {
             $btn.prop('disabled', false);
             if (resp && resp.success) {
-                var $cell = $('tr[data-id="' + id + '"] .altpost-alt');
+                var $row = lang
+                    ? $('tr[data-id="' + id + '"][data-lang="' + lang + '"]')
+                    : $('tr[data-id="' + id + '"]').first();
+                var $cell = $row.find('.altpost-alt');
                 $cell.data('altpost-skip-save', true);
                 $cell.text(resp.data.alt || '').addClass('altpost-saved');
                 setTimeout(function () {
@@ -817,14 +1026,17 @@ jQuery(function ($) {
         if ($cell.data('altpost-skip-save')) {
             return;
         }
-        var id  = $cell.closest('tr').data('id');
-        var val = $cell.text().trim();
+        var $row = $cell.closest('tr');
+        var id   = $row.data('id');
+        var lang = $row.data('lang') || '';
+        var val  = $cell.text().trim();
         clearTimeout(saveTimer);
         saveTimer = setTimeout(function () {
             $.post(ALTPOST.ajax, {
                 action: 'altpost_save_alt',
                 nonce:  ALTPOST.nonce,
                 id:     id,
+                lang:   lang,
                 alt:    val
             }, function (resp) {
                 if (resp && resp.success) {
@@ -1053,9 +1265,10 @@ jQuery(function ($) {
         });
     })();
 
-    /* Pricing page: monthly / yearly toggle */
+    /* Pricing / Upgrade page: monthly / yearly toggle */
     (function () {
-        var billingToggle = document.getElementById('altpost-billing-toggle');
+        var billingToggle = document.getElementById('altpost-billing-toggle')
+            || document.getElementById('altpost-upgrade-billing-toggle');
         var currencyToggle = document.getElementById('altpost-currency-toggle');
         if (!billingToggle && !currencyToggle) { return; }
 
@@ -1099,6 +1312,19 @@ jQuery(function ($) {
                 } catch (e) {}
             });
 
+            // Org Upgrade page: explicit monthly/yearly spans.
+            document.querySelectorAll('.altpost-upgrade-pricing').forEach(function (grid) {
+                grid.setAttribute('data-billing', billing);
+            });
+            document.querySelectorAll('.altpost-price-monthly').forEach(function (el) {
+                if (billing === 'monthly') { el.removeAttribute('hidden'); }
+                else { el.setAttribute('hidden', 'hidden'); }
+            });
+            document.querySelectorAll('.altpost-price-yearly').forEach(function (el) {
+                if (billing === 'yearly') { el.removeAttribute('hidden'); }
+                else { el.setAttribute('hidden', 'hidden'); }
+            });
+
             try {
                 localStorage.setItem('altpost_currency', curCode);
                 localStorage.setItem('altpost_billing', billing);
@@ -1129,4 +1355,214 @@ jQuery(function ($) {
             }
         });
     }
+
+    /* Alt Text Health Score */
+    function applyHealth(data) {
+        if (!data || typeof data.score === 'undefined') { return; }
+        var score = parseInt(data.score, 10) || 0;
+        var dash = 2 * Math.PI * 42;
+        var offset = dash * (1 - (score / 100));
+        var tone = score >= 80 ? 'good' : (score >= 50 ? 'warn' : 'bad');
+        $('#altpost-health-score-text').text(String(score));
+        $('#altpost-health-ring')
+            .attr('stroke-dashoffset', offset)
+            .removeClass('tone-good tone-warn tone-bad')
+            .addClass('tone-' + tone);
+        if (data.issues) {
+            Object.keys(data.issues).forEach(function (slug) {
+                var c = (data.issues[slug] && data.issues[slug].count) ? data.issues[slug].count : 0;
+                $('[data-issue-count="' + slug + '"]').text(String(c));
+            });
+        }
+    }
+
+    $('#altpost-health-refresh').on('click', function () {
+        var $btn = $(this).prop('disabled', true);
+        $btn.text(ALTPOST.i18n.health_refreshing || 'Scanning…');
+        $.post(ALTPOST.ajax, { action: 'altpost_health_refresh', nonce: ALTPOST.nonce })
+            .done(function (resp) {
+                if (resp && resp.success && resp.data) {
+                    applyHealth(resp.data);
+                }
+            })
+            .always(function () {
+                $btn.prop('disabled', false).text('Refresh scan');
+            });
+    });
+
+    $('.altpost-health-issue-link').on('click', function (e) {
+        var issue = $(this).data('issue');
+        if (!issue || !$('#altpost-queue-body').length) { return; }
+        e.preventDefault();
+        applyHealthIssueFilter(issue, { scroll: true });
+    });
+
+    $(document).on('click', '#altpost-overwrite-modal [data-close="1"]', function (e) {
+        e.preventDefault();
+        closeOverwriteModal();
+    });
+
+    $(document).on('keydown', function (e) {
+        if (e.key === 'Escape' && $('#altpost-overwrite-modal').hasClass('is-open')) {
+            closeOverwriteModal();
+        }
+    });
+
+    $('#altpost-overwrite-enable').on('click', function () {
+        var $btn = $(this);
+        var issue = pendingOverwriteIssue;
+        if (!issue) {
+            closeOverwriteModal();
+            return;
+        }
+        $btn.prop('disabled', true).text((ALTPOST.i18n && ALTPOST.i18n.overwrite_enabling) || 'Enabling…');
+        $.post(ALTPOST.ajax, {
+            action: 'altpost_enable_overwrite',
+            nonce: ALTPOST.nonce
+        }).done(function (resp) {
+            if (!resp || !resp.success) {
+                var fail = (resp && resp.data && resp.data.message)
+                    ? resp.data.message
+                    : ((ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.');
+                $('#altpost-overwrite-message').text(fail);
+                $btn.prop('disabled', false).text((ALTPOST.i18n && ALTPOST.i18n.overwrite_enable) || 'Enable overwrite & continue');
+                return;
+            }
+            ALTPOST.overwrite = true;
+            closeOverwriteModal({ continuing: true });
+            applyHealthIssueFilter(issue, { scroll: true });
+        }).fail(function () {
+            $('#altpost-overwrite-message').text((ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.');
+            $btn.prop('disabled', false).text((ALTPOST.i18n && ALTPOST.i18n.overwrite_enable) || 'Enable overwrite & continue');
+        });
+    });
+
+    /* Batch history undo */
+    $(document).on('click', '.altpost-undo-batch', function () {
+        var $btn = $(this);
+        var batchId = $btn.data('batch-id');
+        if (!batchId) { return; }
+        if (!window.confirm(ALTPOST.i18n.undo_confirm || 'Undo this entire batch?')) { return; }
+        var $status = $btn.siblings('.altpost-undo-status');
+        $btn.prop('disabled', true);
+        $status.text(ALTPOST.i18n.undo_working || 'Undoing…');
+        $.post(ALTPOST.ajax, {
+            action: 'altpost_undo_batch',
+            nonce: ALTPOST.nonce,
+            batch_id: batchId
+        }).done(function (resp) {
+            if (resp && resp.success) {
+                $status.text(ALTPOST.i18n.undo_done || 'Done');
+                $btn.closest('tr').find('.altpost-batch-status').text('reverted');
+                $btn.remove();
+            } else {
+                $status.text((resp && resp.data && resp.data.message) ? resp.data.message : (ALTPOST.i18n.failed || 'Failed'));
+                $btn.prop('disabled', false);
+            }
+        }).fail(function () {
+            $status.text(ALTPOST.i18n.failed || 'Failed');
+            $btn.prop('disabled', false);
+        });
+    });
+
+    /* Compliance report export */
+    function reportRange() {
+        return {
+            from: ($('#altpost-report-from').val() || '').trim(),
+            to: ($('#altpost-report-to').val() || '').trim(),
+            appendix: $('#altpost-report-appendix').is(':checked') ? '1' : '0'
+        };
+    }
+
+    function setReportStatus(msg) {
+        $('#altpost-report-status').text(msg || '');
+    }
+
+    $('#altpost-report-csv').on('click', function () {
+        var $btn = $(this).prop('disabled', true);
+        var range = reportRange();
+        setReportStatus(ALTPOST.i18n.exporting || 'Preparing report…');
+        $.post(ALTPOST.ajax, {
+            action: 'altpost_compliance_csv',
+            nonce: ALTPOST.nonce,
+            from: range.from,
+            to: range.to
+        }).done(function (resp) {
+            if (!resp || !resp.success || !resp.data || !resp.data.csv) {
+                setReportStatus(ALTPOST.i18n.export_failed || 'Could not export the report.');
+                return;
+            }
+            var blob = new Blob([resp.data.csv], { type: 'text/csv;charset=utf-8;' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = resp.data.filename || 'altpost-compliance.csv';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            setReportStatus(ALTPOST.i18n.csv_ready || 'CSV download started.');
+        }).fail(function () {
+            setReportStatus(ALTPOST.i18n.export_failed || 'Could not export the report.');
+        }).always(function () {
+            $btn.prop('disabled', false);
+        });
+    });
+
+    $('#altpost-report-pdf').on('click', function () {
+        var range = reportRange();
+        var base = ALTPOST.compliance_print_url || (ALTPOST.ajax || '').replace('admin-ajax.php', 'admin-post.php');
+        var nonce = ALTPOST.compliance_print_nonce || ALTPOST.nonce;
+        var url = base
+            + '?action=altpost_compliance_print'
+            + '&_wpnonce=' + encodeURIComponent(nonce)
+            + '&from=' + encodeURIComponent(range.from)
+            + '&to=' + encodeURIComponent(range.to)
+            + '&appendix=' + encodeURIComponent(range.appendix);
+        window.open(url, '_blank', 'noopener');
+        setReportStatus('');
+    });
+
+    /* ------------------------------------------------------------
+     * Free-tier registration (Dashboard + setup wizard)
+     * ------------------------------------------------------------ */
+    $('#altpost-register-free').on('click', function () {
+        var i18n = (window.ALTPOST && ALTPOST.i18n) ? ALTPOST.i18n : {};
+        var $btn = $(this);
+        var $status = $('#altpost-register-status');
+        var email = ($('#altpost-reg-email').val() || '').trim();
+        var name = ($('#altpost-reg-name').val() || '').trim();
+        var consent = $('#altpost-reg-consent').is(':checked');
+
+        if (!email) {
+            setStatus($status, i18n.email_required || 'Please enter your email address.', 'is-error');
+            return;
+        }
+        if (!ALTPOST.is_org && !consent) {
+            setStatus($status, i18n.consent_required || 'Please agree to receive product updates before continuing.', 'is-error');
+            return;
+        }
+
+        $btn.prop('disabled', true);
+        setStatus($status, i18n.registering || 'Registering…', '');
+
+        $.post(ALTPOST.ajax, {
+            action: 'altpost_register_free',
+            nonce: ALTPOST.nonce,
+            email: email,
+            name: name,
+            consent: consent ? 1 : 0
+        }).done(function (resp) {
+            if (resp && resp.success) {
+                window.location.href = ALTPOST.dashboard_url || window.location.href;
+                return;
+            }
+            var msg = (resp && resp.data && resp.data.message) ? resp.data.message : (i18n.registration_failed || 'Registration failed.');
+            setStatus($status, msg, 'is-error');
+            $btn.prop('disabled', false);
+        }).fail(function () {
+            setStatus($status, i18n.registration_failed || 'Registration failed.', 'is-error');
+            $btn.prop('disabled', false);
+        });
+    });
 });

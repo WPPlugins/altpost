@@ -1,5 +1,6 @@
 /**
- * AltPost — Setup wizard (enqueued; no inline <script>).
+ * AltPost — Setup wizard step navigation (enqueued; no inline <script>).
+ * Free registration AJAX is handled in admin.js (shared with Dashboard).
  */
 jQuery(function ($) {
     'use strict';
@@ -7,8 +8,6 @@ jQuery(function ($) {
     if (!$('.altpost-setup-wrap').length) {
         return;
     }
-
-    var i18n = (window.ALTPOST && ALTPOST.i18n) ? ALTPOST.i18n : {};
 
     function gotoStep(n) {
         $('.altpost-setup-pane').hide().removeClass('is-active');
@@ -28,46 +27,8 @@ jQuery(function ($) {
         gotoStep(parseInt($(this).data('prev'), 10));
     });
 
-    $('#altpost-register-free').on('click', function () {
-        var $btn = $(this);
-        var $status = $('#altpost-register-status');
-        var email = ($('#altpost-reg-email').val() || '').trim();
-        var name = ($('#altpost-reg-name').val() || '').trim();
-        var consent = $('#altpost-reg-consent').is(':checked');
-
-        if (!email) {
-            $status.removeClass('is-ok').addClass('is-error').text(i18n.email_required || 'Please enter your email address.');
-            return;
-        }
-        if (!ALTPOST.is_org && !consent) {
-            $status.removeClass('is-ok').addClass('is-error').text(i18n.consent_required || 'Please agree to receive product updates before continuing.');
-            return;
-        }
-
-        $btn.prop('disabled', true);
-        $status.removeClass('is-ok is-error').text(i18n.registering || 'Registering…');
-
-        $.post(ALTPOST.ajax, {
-            action: 'altpost_register_free',
-            nonce: ALTPOST.nonce,
-            email: email,
-            name: name,
-            consent: consent ? 1 : 0
-        }).done(function (resp) {
-            if (resp && resp.success) {
-                window.location.href = ALTPOST.dashboard_url || ALTPOST.setup_url;
-                return;
-            }
-            var msg = (resp && resp.data && resp.data.message) ? resp.data.message : (i18n.registration_failed || 'Registration failed.');
-            $status.removeClass('is-ok').addClass('is-error').text(msg);
-            $btn.prop('disabled', false);
-        }).fail(function () {
-            $status.removeClass('is-ok').addClass('is-error').text(i18n.registration_failed || 'Registration failed.');
-            $btn.prop('disabled', false);
-        });
-    });
-
     $('#altpost-activate').on('click', function () {
+        var i18n = (window.ALTPOST && ALTPOST.i18n) ? ALTPOST.i18n : {};
         var $status = $('#altpost-license-status');
         var key = ($('#altpost-license-key').val() || '').trim();
         if (!key) {

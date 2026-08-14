@@ -1,3 +1,3 @@
-﻿screenshot-1.png: Dashboard — batch runner, stats, and live results feed (free edition)
+screenshot-1.png: Dashboard — batch runner, stats, and live results feed (free edition)
 screenshot-2.png: Settings — AltPost Managed account, quality tier, and privacy disclosure
 screenshot-3.png: Upgrade — free account summary and Free / Standard / Max pricing table

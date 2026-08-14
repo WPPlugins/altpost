@@ -1,28 +1,39 @@
 === AltPost – Free AI Alt Text, No API Keys ===
 Contributors: a63digital
-Tags: alt-text, alt-text-generator, accessibility, image-seo, ai
-Requires at least: 6.0
+Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
+Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 8.0
-Stable tag: 7.0.9
+Stable tag: 7.5.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Free AI alt text generator for WordPress. Bulk-generate accessible, SEO-ready image alt text — no OpenAI API key needed.
+Free AI alt text generator for WordPress. Bulk-generate SEO-ready alt text and rename generic filenames like image-1.jpg — no API keys needed.
 
 == Description ==
 
-AltPost is a free AI alt text generator for WordPress that writes clear image descriptions and SEO-ready alt text for your media library. There is no API key to create and no OpenAI account to manage — AltPost Managed handles the AI for you. Just install, register your email for the free tier, and run.
+AltPost is an AI alt text generator for WordPress that creates SEO-friendly image alt text for new uploads and your existing media library. There is no API key to create and no OpenAI account to manage — AltPost Managed handles the AI for you.
+
+Start free (60 images in your first month, then 15/month), then scale with bulk generation built for WooCommerce stores, publishers, agencies, and image-heavy WordPress sites.
+
+AltPost also includes optional AI image renaming so generic files like `image-1.jpg`, `IMG_1234.png`, or `DSC0001.jpg` become clear, descriptive, SEO-friendly filenames as part of the same workflow.
 
 Built by A63 Digital, a working WordPress agency in Dublin, Ireland.
 
 **Included in this free plugin**
 
 * Vision-based alt text — the AI actually sees and describes your images
+* Optional AI renaming of generic filenames (e.g. image-1.jpg → descriptive-slug.jpg)
 * Batch runner with Start / Pause / Stop controls
 * Inline editable results table with debounced autosave
 * Rollback to previous alt text with one click
 * Filename-as-alt detection (treats `IMG_1234.jpg` as missing)
+* Alt Text Health Score — 0–100 site score with issue filters
+* Compliance Report export (Print/PDF + CSV) for alt text documentation
+* WPML and Polylang compatible — alt text in every language of your site
+* Batch history with one-click undo for entire runs
+* Optional sync of alt text into post content (Gutenberg, classic, Elementor) — off by default
+* WP-CLI: `wp altpost scan`, `generate`, and `rollback`
 * Compatibility with major page builders (Gutenberg, Elementor, Beaver Builder, Divi, WPBakery, Bricks, Oxygen)
 * Cache plugin support (WP Rocket, W3 Total Cache, LiteSpeed Cache, and others)
 
@@ -32,7 +43,7 @@ Meaningful alt text is required under WCAG 2.1 and the European Accessibility Ac
 
 **Free tier (service credits)**
 
-Start with 10 AI-generated images per month — register your email during setup (no credit card required). Credits are enforced by the AltPost Managed API (`api.a63.ai`), not by locking PHP features inside this plugin.
+New free registrations get **60 AI-generated images in their first calendar month**, then **15 images per month** after that — register your email during setup (no credit card required). Credits are enforced by the AltPost Managed API (`api.a63.ai`), not by locking PHP features inside this plugin.
 
 **AltPost Pro (separate plugin — not in this zip)**
 
@@ -78,19 +89,94 @@ No. AltPost Managed runs the AI for you. You only need to register your email fo
 
 JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 
-= How do I get more than 10 images per month? =
+= How do I get more than the free monthly allowance? =
 
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 = Is this trialware? =
 
-No. Everything in this WordPress.org zip is fully usable. The free tier limit is a remote API credit quota (10 images/month). Pro features are not present in this codebase; they ship as a separate plugin.
+No. Everything in this WordPress.org zip is fully usable. The free tier limit is a remote API credit quota (60 images in the first month, then 15 images/month). Pro features are not present in this codebase; they ship as a separate plugin.
 
 = Do I have to opt in to marketing emails? =
 
 No. Marketing updates are optional. Email registration is only used to identify your free-tier site for credit tracking.
 
+= Does AltPost work with WPML or Polylang? =
+
+Yes. When either plugin is active, AltPost can generate alt text for each selected site language (1 credit per language per image). Shared-media setups store extra languages in meta and serve them on the frontend.
+
+= Can AltPost prove my site's images meet EAA/WCAG requirements? =
+
+AltPost can export a Compliance Report that documents alt text coverage, open issues, and remediation history (with WCAG 2.1 SC 1.1.1 and European Accessibility Act context). It is an operational record — not a legal certification of compliance.
+
+= Does AltPost rename image files? =
+
+Optionally. Enable **Rename Generic Filenames** in Settings to replace names like `image-1.jpg` or `IMG_1234.png` with descriptive, SEO-friendly filenames when alt text is generated. Uses the same AI credit as alt generation.
+
+= Can I sync alt text into post content? =
+
+Yes, optionally. Enable **Sync Alt Into Post Content** in Settings (off by default), preview how many occurrences would change, then confirm. Gutenberg, classic markup, and Elementor image widgets are updated; undo restores both attachment meta and content.
+
+= Does AltPost support WP-CLI? =
+
+Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--dry-run`, `--force`), and `wp altpost rollback` (`--batch` or `--last`).
+
 == Changelog ==
+
+= 7.5.7 =
+* Fix: history prune SQL placeholder count (Plugin Check)
+* Title, Caption, and Description are filled from alt text with no extra AI cost
+
+= 7.5.6 =
+* Fix: fill empty Caption and Description, and replace filename-like Titles, when generating alt text
+* Fix: Plugin Check prepared SQL for the history table
+
+= 7.5.5 =
+* Fix: reject stock-style titles with underscores and fall back to a short phrase from alt text
+
+= 7.5.4 =
+* Compliance Report moved to its own admin tab/submenu
+* Health Score → Batch Runner feedback and overwrite confirm when Settings overwrite is off
+* Generated titles sanitized to short human phrases
+
+= 7.5.3 =
+* Changed: Standard plan quota 500 images/month; Max plan 5,000 images/month (pricing page alignment)
+* New: Settings help tips for Rename Generic Filenames and Sync Alt Into Post Content
+* New: Inline Dashboard free registration with admin email prefilled
+* Changed: Language setting is a major-language dropdown that defaults to the site locale
+
+= 7.5.2 =
+* Fix: free-tier monthly quota always remaps legacy API limit 10 to 60/15 (including cached reads)
+* Fix: get_plan() no longer misclassifies free users as Standard when plan slug is "free"
+
+= 7.5.1 =
+* Fix: free-tier first-month quota (60) when Managed API still reported legacy limit 10
+* Upgrade page: full feature pricing table with monthly/yearly toggle
+
+= 7.5.0 =
+* WPML and Polylang multilingual alt text generation with per-language history and Health Score breakdown
+
+= 7.4.0 =
+* Compliance Report export (Print / Save as PDF + CSV) with date range and report history
+* `altpost_report_branding` filter for white-label via separate Pro plugin
+
+= 7.3.1 =
+* Fix: Free-tier credits show 60 first month, then 15/month (clears legacy “10” cache)
+
+= 7.3.0 =
+* Optional post-content alt sync (off by default) with dry-run preview; Gutenberg, classic, and Elementor support
+* Content sync changes logged for batch undo and per-image rollback
+* WP-CLI: scan, generate, rollback
+* Optional AI renaming of generic filenames (e.g. image-1.jpg)
+* Updated plugin description for alt text + filename renaming
+
+= 7.2.0 =
+* Alt Text Health Score dashboard (donut, issue counts, filtered batch queue) plus WP admin widget
+* Batch history with undo-entire-batch; per-image rollback now uses `wp_altpost_history`
+* Free tier: 60 images in the first month, then 15 images per month (Managed API quota)
+
+= 7.1.0 =
+* Free tier: 60 images in the first month, then 15 images per month (Managed API quota)
 
 = 7.0.9 =
 * Improved readme description and tags

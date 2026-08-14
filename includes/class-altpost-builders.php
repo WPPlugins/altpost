@@ -232,6 +232,9 @@ class ALTPOST_Builders {
             update_post_meta( $attachment_id, '_altpost_generated_at', time() );
             clean_attachment_cache( $attachment_id );
             wp_cache_delete( $attachment_id, 'post_meta' );
+            if ( class_exists( 'ALTPOST_Content_Sync' ) && ALTPOST_Content_Sync::is_enabled() ) {
+                ALTPOST_Content_Sync::sync_attachment( (int) $attachment_id, (string) $text, '' );
+            }
             ALTPOST_License::increment_usage( 1 );
         }
     }

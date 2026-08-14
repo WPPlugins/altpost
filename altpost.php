@@ -2,14 +2,14 @@
 /**
  * Plugin Name: AltPost – Free AI Alt Text, No API Keys
  * Plugin URI:  https://a63.ai/altpost
- * Description: Free AI alt text generator for WordPress. Bulk-generate accessible, SEO-ready image alt text — no OpenAI API key needed. (WordPress.org free edition)
- * Version:     7.0.9
+ * Description: Free AI alt text generator for WordPress. Bulk-generate SEO-ready alt text and rename generic filenames like image-1.jpg — no API keys needed. (WordPress.org free edition)
+ * Version:     7.5.7
  * Author:      A63 Digital Limited
  * Author URI:  https://a63digital.com/
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: altpost
- * Requires at least: 6.0
+ * Requires at least: 6.2
  * Requires PHP: 8.0
  * Tested up to: 7.0
  */
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/includes/edition.php';
 require_once __DIR__ . '/includes/class-altpost-edition.php';
 
-define( 'ALTPOST_VERSION', '7.0.9' );
+define( 'ALTPOST_VERSION', '7.5.7' );
 define( 'ALTPOST_FILE', __FILE__ );
 define( 'ALTPOST_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ALTPOST_URL', plugin_dir_url( __FILE__ ) );
@@ -77,6 +77,189 @@ function altpost_env_ok() {
 }
 
 /**
+ * Curated major languages for the Settings dropdown.
+ * Keys are stable option values; values are English names the Managed API expects.
+ *
+ * @return array<string, string> code => English language name
+ */
+function altpost_major_languages() {
+    return [
+        'en'    => 'English',
+        'de'    => 'German',
+        'fr'    => 'French',
+        'es'    => 'Spanish',
+        'it'    => 'Italian',
+        'pt'    => 'Portuguese',
+        'pt-br' => 'Portuguese (Brazil)',
+        'nl'    => 'Dutch',
+        'pl'    => 'Polish',
+        'sv'    => 'Swedish',
+        'da'    => 'Danish',
+        'nb'    => 'Norwegian',
+        'fi'    => 'Finnish',
+        'cs'    => 'Czech',
+        'sk'    => 'Slovak',
+        'hu'    => 'Hungarian',
+        'ro'    => 'Romanian',
+        'el'    => 'Greek',
+        'tr'    => 'Turkish',
+        'ru'    => 'Russian',
+        'uk'    => 'Ukrainian',
+        'ar'    => 'Arabic',
+        'he'    => 'Hebrew',
+        'hi'    => 'Hindi',
+        'ja'    => 'Japanese',
+        'ko'    => 'Korean',
+        'zh-cn' => 'Chinese (Simplified)',
+        'zh-tw' => 'Chinese (Traditional)',
+        'th'    => 'Thai',
+        'vi'    => 'Vietnamese',
+        'id'    => 'Indonesian',
+        'ms'    => 'Malay',
+        'ca'    => 'Catalan',
+        'bg'    => 'Bulgarian',
+        'hr'    => 'Croatian',
+        'sr'    => 'Serbian',
+        'lt'    => 'Lithuanian',
+        'lv'    => 'Latvian',
+        'et'    => 'Estonian',
+        'sl'    => 'Slovenian',
+    ];
+}
+
+/**
+ * Map WordPress site locale (get_locale()) to a major-language code.
+ *
+ * @param string|null $locale Optional locale; defaults to get_locale().
+ * @return string Language code from altpost_major_languages().
+ */
+function altpost_site_default_language_code( $locale = null ) {
+    $locale = null !== $locale ? (string) $locale : ( function_exists( 'get_locale' ) ? get_locale() : 'en_US' );
+    $norm   = strtolower( str_replace( '_', '-', $locale ) );
+    $langs  = altpost_major_languages();
+
+    if ( isset( $langs[ $norm ] ) ) {
+        return $norm;
+    }
+
+    // Common WordPress locale → code aliases.
+    $aliases = [
+        'en-us' => 'en', 'en-gb' => 'en', 'en-au' => 'en', 'en-ca' => 'en',
+        'de-de' => 'de', 'de-at' => 'de', 'de-ch' => 'de',
+        'fr-fr' => 'fr', 'fr-be' => 'fr', 'fr-ca' => 'fr',
+        'es-es' => 'es', 'es-mx' => 'es', 'es-ar' => 'es', 'es-cl' => 'es', 'es-co' => 'es',
+        'pt-pt' => 'pt', 'pt-br' => 'pt-br',
+        'zh-cn' => 'zh-cn', 'zh-hans' => 'zh-cn', 'zh-sg' => 'zh-cn',
+        'zh-tw' => 'zh-tw', 'zh-hant' => 'zh-tw', 'zh-hk' => 'zh-tw',
+        'nb-no' => 'nb', 'nn-no' => 'nb', 'no' => 'nb',
+        'nl-nl' => 'nl', 'nl-be' => 'nl',
+        'it-it' => 'it', 'pl-pl' => 'pl', 'sv-se' => 'sv', 'da-dk' => 'da',
+        'fi-fi' => 'fi', 'cs-cz' => 'cs', 'sk-sk' => 'sk', 'hu-hu' => 'hu',
+        'ro-ro' => 'ro', 'el-gr' => 'el', 'tr-tr' => 'tr', 'ru-ru' => 'ru',
+        'uk-ua' => 'uk', 'ar' => 'ar', 'he-il' => 'he', 'hi-in' => 'hi',
+        'ja' => 'ja', 'ko-kr' => 'ko', 'th' => 'th', 'vi' => 'vi',
+        'id-id' => 'id', 'ms-my' => 'ms',
+    ];
+    if ( isset( $aliases[ $norm ] ) ) {
+        return $aliases[ $norm ];
+    }
+
+    $short = substr( $norm, 0, 2 );
+    if ( isset( $langs[ $short ] ) ) {
+        return $short;
+    }
+
+    return 'en';
+}
+
+/**
+ * Normalize a saved language value (code, locale, or English name) to a major-language code.
+ *
+ * @param string $raw Saved option or user input.
+ * @return string Language code, or '' if unrecognized.
+ */
+function altpost_normalize_language_code( $raw ) {
+    $raw = trim( (string) $raw );
+    if ( '' === $raw ) {
+        return '';
+    }
+
+    $langs = altpost_major_languages();
+    $key   = strtolower( str_replace( '_', '-', $raw ) );
+    if ( isset( $langs[ $key ] ) ) {
+        return $key;
+    }
+
+    // Match English API name (e.g. "French", "Chinese (Simplified)").
+    foreach ( $langs as $code => $name ) {
+        if ( 0 === strcasecmp( $name, $raw ) ) {
+            return $code;
+        }
+    }
+
+    // Locale-style leftovers (de_DE, fr-FR) — only accept if mapped to a known code
+    // without using the generic English fallback for unknown strings.
+    if ( preg_match( '/^[a-z]{2}([_-][a-z0-9]+)*$/i', $raw ) ) {
+        $mapped = altpost_site_default_language_code( $raw );
+        // site_default_language_code returns 'en' for unknowns; only trust it when
+        // the input clearly looks like English or maps to a non-English code.
+        if ( 'en' !== $mapped ) {
+            return $mapped;
+        }
+        if ( 0 === strpos( $key, 'en' ) ) {
+            return 'en';
+        }
+        $short = substr( $key, 0, 2 );
+        if ( isset( $langs[ $short ] ) ) {
+            return $short;
+        }
+    }
+
+    return '';
+}
+
+/**
+ * Effective AltPost generation language code (saved override or site default).
+ *
+ * @param array|null $opts Optional options array.
+ * @return string
+ */
+function altpost_effective_language_code( $opts = null ) {
+    if ( null === $opts ) {
+        $opts = get_option( ALTPOST_OPTIONS_KEY, [] );
+    }
+    if ( ! is_array( $opts ) ) {
+        $opts = [];
+    }
+
+    $saved = isset( $opts['language'] ) ? altpost_normalize_language_code( $opts['language'] ) : '';
+    if ( '' !== $saved ) {
+        return $saved;
+    }
+
+    return altpost_site_default_language_code();
+}
+
+/**
+ * English language name for the Managed API.
+ *
+ * @param string $code_or_name Code or legacy name.
+ * @return string
+ */
+function altpost_api_language_name( $code_or_name ) {
+    $code  = altpost_normalize_language_code( $code_or_name );
+    $langs = altpost_major_languages();
+    if ( '' !== $code && isset( $langs[ $code ] ) ) {
+        return $langs[ $code ];
+    }
+    if ( class_exists( 'ALTPOST_Multilingual' ) ) {
+        return ALTPOST_Multilingual::api_language_name( $code_or_name );
+    }
+    $trimmed = trim( (string) $code_or_name );
+    return '' !== $trimmed ? $trimmed : 'English';
+}
+
+/**
  * Clear stale transients (mock caches, quota) after a plugin upgrade.
  */
 function altpost_maybe_upgrade() {
@@ -104,6 +287,24 @@ function altpost_maybe_upgrade() {
         update_option( ALTPOST_OPTIONS_KEY, $opts, false );
     }
 
+    // 7.5.6+: fill title/caption/description alongside alt text.
+    if ( '' === $stored || version_compare( (string) $stored, '7.5.6', '<' ) ) {
+        $opts = get_option( ALTPOST_OPTIONS_KEY, [] );
+        if ( ! is_array( $opts ) ) {
+            $opts = [];
+        }
+        $opts['generate_title_desc'] = 1;
+        update_option( ALTPOST_OPTIONS_KEY, $opts, false );
+    }
+
+    // 7.2.0+: batch history table + prune cron.
+    require_once ALTPOST_PATH . 'includes/class-altpost-history.php';
+    ALTPOST_History::install();
+
+    // Clear stale Managed quota cache so Settings shows current free-tier limits (60/15).
+    delete_transient( 'altpost_managed_quota' );
+    delete_option( 'altpost_credits_cache' );
+
     update_option( 'altpost_db_version', ALTPOST_VERSION, false );
 }
 
@@ -118,7 +319,7 @@ register_activation_hook( __FILE__, function () {
 
     $defaults = [
         'model'              => 'standard',
-        'language'           => 'en',
+        'language'           => altpost_site_default_language_code(),
         'overwrite'          => 0,
         'ignore_filename_alt'=> 1,
         'max_length'         => 125,
@@ -128,8 +329,11 @@ register_activation_hook( __FILE__, function () {
         'deep_scan'          => 0,
         'use_context'        => 1,
         'daily_scan'         => 0,
-        'generate_title_desc'=> 0,
+        'generate_title_desc'=> 1,
         'queue_sort'         => 'newest',
+        'sync_content_alt'   => 0,
+        'sync_content_confirmed' => 0,
+        'rename_files'       => 0,
     ];
     $opts = get_option( ALTPOST_OPTIONS_KEY, [] );
     update_option( ALTPOST_OPTIONS_KEY, wp_parse_args( $opts, $defaults ), false );
@@ -137,6 +341,9 @@ register_activation_hook( __FILE__, function () {
     if ( ! wp_next_scheduled( 'altpost_daily_license_check' ) ) {
         wp_schedule_event( time(), 'daily', 'altpost_daily_license_check' );
     }
+
+    require_once ALTPOST_PATH . 'includes/class-altpost-history.php';
+    ALTPOST_History::install();
 
     altpost_maybe_upgrade();
 } );
@@ -149,6 +356,7 @@ register_deactivation_hook( __FILE__, function () {
     wp_clear_scheduled_hook( 'altpost_broken_weekly_scan' );
     wp_clear_scheduled_hook( 'altpost_daily_scan' );
     wp_clear_scheduled_hook( 'altpost_bg_tick' );
+    wp_clear_scheduled_hook( 'altpost_prune_history' );
 } );
 
 /**
@@ -180,8 +388,17 @@ add_action( 'plugins_loaded', function () {
     if ( $needs_admin_stack ) {
         require_once ALTPOST_PATH . 'includes/class-altpost-image.php';
         require_once ALTPOST_PATH . 'includes/class-altpost-stats.php';
+        require_once ALTPOST_PATH . 'includes/class-altpost-health.php';
+        require_once ALTPOST_PATH . 'includes/class-altpost-history.php';
+        require_once ALTPOST_PATH . 'includes/class-altpost-content-sync.php';
+        require_once ALTPOST_PATH . 'includes/class-altpost-report.php';
+        require_once ALTPOST_PATH . 'includes/class-altpost-multilingual.php';
+        ALTPOST_Multilingual::init();
         require_once ALTPOST_PATH . 'includes/class-altpost-license.php';
         require_once ALTPOST_PATH . 'includes/class-altpost-managed.php';
+
+        add_action( ALTPOST_History::CRON_HOOK, [ 'ALTPOST_History', 'prune' ] );
+        ALTPOST_History::schedule_prune();
 
         if ( ALTPOST_Edition::has_module( 'paddle' ) ) {
             require_once ALTPOST_PATH . 'includes/class-altpost-paddle.php';
@@ -193,6 +410,7 @@ add_action( 'plugins_loaded', function () {
 
         require_once ALTPOST_PATH . 'includes/class-altpost-processor.php';
         require_once ALTPOST_PATH . 'includes/class-altpost-runner.php';
+        require_once ALTPOST_PATH . 'includes/class-altpost-renamer.php';
 
         if ( ALTPOST_Edition::has_module( 'background' ) ) {
             require_once ALTPOST_PATH . 'includes/class-altpost-background.php';
@@ -209,5 +427,10 @@ add_action( 'plugins_loaded', function () {
         }
 
         require_once ALTPOST_PATH . 'includes/class-altpost-admin.php';
+
+        if ( defined( 'WP_CLI' ) && WP_CLI ) {
+            require_once ALTPOST_PATH . 'includes/class-altpost-cli.php';
+            ALTPOST_CLI::register();
+        }
     }
 } );

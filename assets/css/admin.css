@@ -588,9 +588,20 @@ button.altpost-badge {
 .altpost-modal.is-open { display: block; }
 .altpost-modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.5); }
 .altpost-modal-dialog { position: relative; max-width: 760px; margin: 60px auto 24px; background: #fff; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,0.25); padding: 24px 28px; max-height: calc(100vh - 84px); overflow-y: auto; }
+.altpost-modal-dialog--compact { max-width: 480px; margin-top: 12vh; }
 .altpost-modal-close { position: absolute; top: 12px; right: 16px; background: transparent; border: 0; font-size: 28px; line-height: 1; cursor: pointer; color: #646970; padding: 0; width: 32px; height: 32px; border-radius: 50%; }
 .altpost-modal-close:hover { background: #f0f0f0; color: #1d2327; }
 .altpost-modal-dialog h2 { margin: 0 0 18px; font-size: 18px; }
+.altpost-modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid #dcdcde;
+}
+#altpost-overwrite-message { margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: #1d2327; }
 
 .altpost-summary-grid { display: grid; grid-template-columns: 220px 1fr; gap: 24px; }
 @media (max-width: 600px) { .altpost-summary-grid { grid-template-columns: 1fr; } }
@@ -687,6 +698,13 @@ button.altpost-badge {
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 20px;
     margin-bottom: 16px;
+}
+.altpost-upgrade-pricing {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.altpost-plan-price [hidden],
+.altpost-plan-period [hidden] {
+    display: none !important;
 }
 .altpost-plan {
     background: #fff;
@@ -804,7 +822,10 @@ a.altpost-plan-cta:hover { color: #fff; filter: brightness(1.05); }
 .altpost-compare .yes { color: #00a32a; font-weight: 700; }
 .altpost-compare .no { color: #c3c4c7; }
 @media (max-width: 960px) {
-    .altpost-pricing-grid { grid-template-columns: 1fr; max-width: 400px; }
+    @media (max-width: 900px) {
+        .altpost-pricing-grid { grid-template-columns: 1fr; max-width: 400px; }
+        .altpost-upgrade-pricing { grid-template-columns: 1fr; }
+    }
 }
 
 /* ─── Setup Wizard ──────────────────────────────────────── */
@@ -849,3 +870,204 @@ a.altpost-plan-cta:hover { color: #fff; filter: brightness(1.05); }
     padding: 0;
     font-style: italic;
 }
+
+/* ─── Alt Text Health Score ─────────────────────────────── */
+.altpost-health { margin-bottom: 16px; }
+.altpost-health-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.altpost-health-head h2 { margin: 0; }
+.altpost-health-body { display: flex; flex-wrap: wrap; gap: 28px; align-items: center; }
+.altpost-health-donut { text-align: center; }
+.altpost-health-score-num { font-size: 22px; font-weight: 700; fill: #1d2327; }
+.altpost-health-score-label { font-size: 12px; color: #646970; margin-top: 4px; }
+.altpost-health-ring.tone-good { stroke: #00a32a; }
+.altpost-health-ring.tone-warn { stroke: #dba617; }
+.altpost-health-ring.tone-bad { stroke: #d63638; }
+.altpost-health-issues { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 220px; }
+.altpost-health-issues li { margin: 0 0 6px; }
+.altpost-health-issue-link {
+    display: flex; align-items: center; gap: 10px;
+    text-decoration: none; color: #1d2327;
+    padding: 8px 10px; border-radius: 6px; background: #f6f7f7;
+    border: 2px solid transparent;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.altpost-health-issue-link:hover { background: #eef5fb; color: #2271b1; }
+.altpost-health-issue-link:focus {
+    outline: 2px solid #2271b1;
+    outline-offset: 2px;
+}
+.altpost-health-issue-link.is-selected {
+    background: #f0f6fc;
+    border-color: #2271b1;
+    color: #2271b1;
+    box-shadow: 0 0 0 1px rgba(34, 113, 177, 0.12);
+}
+.altpost-health-issue-link .count {
+    min-width: 36px; text-align: center; font-weight: 700;
+    background: #fff; border-radius: 4px; padding: 2px 6px; border: 1px solid #dcdcde;
+}
+.altpost-health-issue-link.is-selected .count {
+    border-color: #2271b1;
+    color: #1d2327;
+}
+.altpost-health-filter-status {
+    margin: 12px 0 0;
+    min-height: 1.2em;
+    font-size: 13px;
+    color: #2271b1;
+    font-weight: 500;
+}
+.altpost-queue-filter-status {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    border: 1px solid #c5d9ed;
+    background: #f0f6fc;
+    color: #1d2327;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+.altpost-queue-filter-status.is-loading {
+    color: #50575e;
+}
+.altpost-queue-filter-status.is-empty {
+    border-color: #dba617;
+    background: #fcf9e8;
+    color: #646970;
+}
+.altpost-queue-scroll.is-loading {
+    border-color: #2271b1;
+    box-shadow: inset 0 0 0 1px rgba(34, 113, 177, 0.12);
+}
+.altpost-queue-table .altpost-queue-loading td {
+    text-align: center;
+}
+.altpost-queue-loading .spinner {
+    float: none;
+    margin: 0 6px 0 0;
+    vertical-align: middle;
+}
+.altpost-queue-loading span {
+    vertical-align: middle;
+}
+#altpost-batch-panel:focus {
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(34, 113, 177, 0.35);
+}
+.altpost-history-table .altpost-undo-status { margin-left: 8px; color: #646970; }
+
+/* ─── Compliance Report ─────────────────────────────────── */
+.altpost-compliance { margin-bottom: 16px; }
+.altpost-compliance-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    align-items: center;
+    margin: 12px 0;
+}
+.altpost-compliance-controls label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+}
+.altpost-compliance-controls input[type="date"] {
+    margin-left: 4px;
+}
+.altpost-compliance-appendix {
+    flex-basis: 100%;
+    font-weight: 400 !important;
+}
+.altpost-compliance-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+.altpost-report-history {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--altpost-border);
+}
+.altpost-report-history h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+}
+.altpost-report-history ul {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--altpost-muted);
+    font-size: 12px;
+}
+
+/* Settings help tips */
+.altpost-help-tip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    margin: 0 0 0 4px;
+    padding: 0;
+    width: 20px;
+    height: 20px;
+    border: 0;
+    background: transparent;
+    color: var(--altpost-muted);
+    cursor: help;
+    vertical-align: middle;
+    line-height: 1;
+}
+.altpost-help-tip .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 1;
+}
+.altpost-help-tip:hover,
+.altpost-help-tip:focus {
+    color: var(--altpost-blue);
+}
+.altpost-help-tip:focus {
+    outline: none;
+}
+.altpost-help-tip:focus-visible {
+    box-shadow: 0 0 0 2px var(--altpost-blue-bg);
+    border-radius: 2px;
+}
+.altpost-help-tip::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
+    z-index: 20;
+    width: max-content;
+    max-width: min(280px, 70vw);
+    padding: 8px 10px;
+    border-radius: 4px;
+    background: #1d2327;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.45;
+    text-align: left;
+    white-space: normal;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.altpost-help-tip:hover::after,
+.altpost-help-tip:focus::after {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* Dashboard / setup registration */
+.altpost-register-form .required {
+    color: var(--altpost-red);
+}
+.altpost-register-prompt .button-primary {
+    min-height: 36px;
+}
+

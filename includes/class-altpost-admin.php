@@ -33,6 +33,13 @@ class ALTPOST_Admin {
         add_action( 'wp_ajax_altpost_rollback_single', [ $this, 'ajax_rollback_single' ] );
         add_action( 'wp_ajax_altpost_save_alt',        [ $this, 'ajax_save_alt' ] );
         add_action( 'wp_ajax_altpost_register_free',   [ $this, 'ajax_register_free' ] );
+        add_action( 'wp_ajax_altpost_health_refresh',  [ $this, 'ajax_health_refresh' ] );
+        add_action( 'wp_ajax_altpost_enable_overwrite', [ $this, 'ajax_enable_overwrite' ] );
+        add_action( 'wp_ajax_altpost_undo_batch',      [ $this, 'ajax_undo_batch' ] );
+        add_action( 'wp_ajax_altpost_content_sync_preview', [ $this, 'ajax_content_sync_preview' ] );
+        add_action( 'wp_ajax_altpost_content_sync_confirm', [ $this, 'ajax_content_sync_confirm' ] );
+        add_action( 'wp_ajax_altpost_compliance_csv',   [ $this, 'ajax_compliance_csv' ] );
+        add_action( 'admin_post_altpost_compliance_print', [ $this, 'handle_compliance_print' ] );
         if ( ! ALTPOST_Edition::is_org() ) {
             add_action( 'wp_ajax_altpost_activate_license', [ $this, 'ajax_activate_license' ] );
             add_action( 'wp_ajax_altpost_deactivate_license', [ $this, 'ajax_deactivate_license' ] );
@@ -41,6 +48,8 @@ class ALTPOST_Admin {
         add_action( 'wp_ajax_altpost_attachment_summary', [ $this, 'ajax_attachment_summary' ] );
 
         add_action( 'wp_ajax_altpost_dismiss_setup_notice',   [ $this, 'ajax_dismiss_setup_notice' ] );
+
+        add_action( 'wp_dashboard_setup', [ $this, 'register_dashboard_widget' ] );
 
         if ( ALTPOST_Edition::has_module( 'imagemanager' ) ) {
             // Image Manager AJAX
@@ -100,6 +109,107 @@ class ALTPOST_Admin {
      *
      * @return bool
      */
+    /**
+     * Inline accessible help tip (dashicons + hover/focus tooltip).
+     *
+     * @param string $text Translated tooltip text.
+     */
+    private function render_help_tip( $text ) {
+        printf(
+            ' <button type="button" class="altpost-help-tip" data-tip="%1$s" aria-label="%1$s"><span class="dashicons dashicons-editor-help" aria-hidden="true"></span></button>',
+            esc_attr( $text )
+        );
+    }
+
+    /**
+     * Free-tier registration fields (Dashboard + setup wizard). Prefills admin email.
+     *
+     * @param string $button_label Primary CTA label.
+     */
+    private function render_register_free_fields( $button_label = '' ) {
+        $admin_email = (string) get_option( 'admin_email' );
+        $is_org      = ALTPOST_Edition::is_org();
+        if ( '' === $button_label ) {
+            $button_label = __( 'Start free', 'altpost' );
+        }
+        ?>
+        <div class="altpost-register-form" style="max-width:480px;">
+            <p>
+                <label for="altpost-reg-email"><strong><?php esc_html_e( 'Email address', 'altpost' ); ?></strong> <span class="required">*</span></label><br />
+                <input type="email" id="altpost-reg-email" class="regular-text" value="<?php echo esc_attr( $admin_email ); ?>" required autocomplete="email" style="width:100%;max-width:400px;" />
+            </p>
+            <p>
+                <label for="altpost-reg-name"><strong><?php esc_html_e( 'Name', 'altpost' ); ?></strong> <span class="description"><?php esc_html_e( '(optional)', 'altpost' ); ?></span></label><br />
+                <input type="text" id="altpost-reg-name" class="regular-text" value="" style="width:100%;max-width:400px;" />
+            </p>
+            <p>
+                <label>
+                    <input type="checkbox" id="altpost-reg-consent" value="1" />
+                    <?php if ( $is_org ) : ?>
+                        <?php esc_html_e( 'Optional: send me occasional product updates and tips from A63 Digital. You can unsubscribe at any time.', 'altpost' ); ?>
+                    <?php else : ?>
+                        <?php esc_html_e( 'I agree to receive occasional product updates and tips from A63 Digital about AltPost. You can unsubscribe at any time.', 'altpost' ); ?>
+                    <?php endif; ?>
+                </label>
+            </p>
+            <p>
+                <button type="button" class="button button-primary" id="altpost-register-free"><?php echo esc_html( $button_label ); ?></button>
+                <span class="altpost-inline-status" id="altpost-register-status" aria-live="polite"></span>
+            </p>
+        </div>
+        <?php
+    }
+
+    /**
+     * Dashboard homepage: inline free registration or registered status.
+     */
+    private function render_dashboard_registration() {
+        if ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE ) {
+            return;
+        }
+        if ( ALTPOST_License::has_paid_license() ) {
+            return;
+        }
+
+        if ( ALTPOST_License::is_free_registered() ) {
+            $reg = ALTPOST_License::get_free_registration();
+            ?>
+            <div class="altpost-panel altpost-register-status" style="border-left:4px solid #00a32a;margin-bottom:16px;">
+                <h2><?php esc_html_e( 'Free tier active', 'altpost' ); ?></h2>
+                <p class="description" style="margin-bottom:0;">
+                    <?php
+                    if ( ! empty( $reg['email'] ) ) {
+                        printf(
+                            /* translators: %s: registered email */
+                            esc_html__( 'Registered as %s. You can generate alt text with your monthly free credits.', 'altpost' ),
+                            '<strong>' . esc_html( $reg['email'] ) . '</strong>'
+                        );
+                    } else {
+                        esc_html_e( 'Your free tier is registered. You can generate alt text with your monthly free credits.', 'altpost' );
+                    }
+                    ?>
+                </p>
+            </div>
+            <?php
+            return;
+        }
+        ?>
+        <div class="altpost-panel altpost-register-prompt" style="border-left:4px solid #dba617;margin-bottom:16px;">
+            <h2><?php esc_html_e( 'Start free — register your email', 'altpost' ); ?></h2>
+            <p class="description">
+                <?php esc_html_e( 'Unlock 60 AI images in your first month (then 15/month). No credit card. Your WordPress admin email is prefilled — confirm and start.', 'altpost' ); ?>
+            </p>
+            <?php $this->render_register_free_fields( __( 'Start free', 'altpost' ) ); ?>
+            <?php if ( ! ALTPOST_Edition::is_org() ) : ?>
+            <p class="description" style="margin-top:12px;margin-bottom:0;">
+                <?php esc_html_e( 'Have a license key?', 'altpost' ); ?>
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=altpost-setup' ) ); ?>"><?php esc_html_e( 'Activate in setup', 'altpost' ); ?></a>
+            </p>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+
     private function is_altpost_admin_screen() {
         if ( empty( $_GET['page'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen check.
             return false;
@@ -182,6 +292,8 @@ class ALTPOST_Admin {
         );
 
         add_submenu_page( 'altpost-dashboard', __( 'Dashboard',     'altpost' ), __( 'Dashboard',     'altpost' ), $cap, 'altpost-dashboard', [ $this, 'render_dashboard' ] );
+        add_submenu_page( 'altpost-dashboard', __( 'Batch history', 'altpost' ), __( 'Batch history', 'altpost' ), $cap, 'altpost-history', [ $this, 'render_batch_history' ] );
+        add_submenu_page( 'altpost-dashboard', __( 'Compliance Report', 'altpost' ), __( 'Compliance Report', 'altpost' ), $cap, 'altpost-compliance', [ $this, 'render_compliance' ] );
 
         if ( ALTPOST_Edition::has_module( 'imagemanager' ) ) {
             add_submenu_page( 'altpost-dashboard', __( 'Image Manager', 'altpost' ), __( 'Image Manager', 'altpost' ), $cap, 'altpost-images', [ $this, 'render_image_manager' ] );
@@ -320,6 +432,7 @@ class ALTPOST_Admin {
 
         $pricing_url = ALTPOST_Edition::pricing_admin_url();
         $upgrade_url = ALTPOST_Edition::is_org() ? ALTPOST_Edition::upgrade_url() : $pricing_url;
+        $opts_for_js = get_option( ALTPOST_OPTIONS_KEY, [] );
 
         $localize = [
             'ajax'       => admin_url( 'admin-ajax.php' ),
@@ -331,6 +444,9 @@ class ALTPOST_Admin {
             'plan'       => ALTPOST_License::get_plan(),
             'plan_label' => ALTPOST_License::plan_label(),
             'is_org'     => ALTPOST_Edition::is_org(),
+            'overwrite'  => ! empty( $opts_for_js['overwrite'] ),
+            'ignore_filename_alt' => ! empty( $opts_for_js['ignore_filename_alt'] ),
+            'settings_url' => admin_url( 'admin.php?page=altpost-settings' ),
             'quota'      => [
                 'used'      => ALTPOST_License::monthly_usage(),
                 'limit'     => ALTPOST_License::monthly_quota(),
@@ -338,6 +454,8 @@ class ALTPOST_Admin {
             ],
             'setup_url'  => admin_url( 'admin.php?page=altpost-setup' ),
             'dashboard_url' => admin_url( 'admin.php?page=altpost-dashboard' ),
+            'compliance_print_url' => admin_url( 'admin-post.php' ),
+            'compliance_print_nonce' => wp_create_nonce( 'altpost_compliance_print' ),
             'i18n'       => [
                 'running'   => __( 'Running…',          'altpost' ),
                 'done'      => __( 'Done',              'altpost' ),
@@ -348,6 +466,9 @@ class ALTPOST_Admin {
                 'valid'     => __( 'Valid',             'altpost' ),
                 'invalid'   => __( 'Invalid',           'altpost' ),
                 'saved'     => __( 'Saved',             'altpost' ),
+                'exporting' => __( 'Preparing report…', 'altpost' ),
+                'export_failed' => __( 'Could not export the report.', 'altpost' ),
+                'csv_ready' => __( 'CSV download started.', 'altpost' ),
                 'confirmRb'     => __( 'Roll back to the previous alt text?', 'altpost' ),
                 'quota_reached'       => __( 'Monthly quota reached. Upgrade your plan to continue.', 'altpost' ),
                 'registration_required' => __( 'Register your email to use the free tier.', 'altpost' ),
@@ -375,7 +496,33 @@ class ALTPOST_Admin {
                 'no_fallback'         => __( 'No fallback image set', 'altpost' ),
                 'choose_fallback'     => __( 'Choose fallback image', 'altpost' ),
                 'use_fallback'        => __( 'Use this image', 'altpost' ),
+                'health_refreshing'   => __( 'Scanning library…', 'altpost' ),
+                'health_refreshed'    => __( 'Health score updated', 'altpost' ),
+                /* translators: %s: health issue label, e.g. "duplicate alt text" */
+                'health_queue_loading' => __( 'Loading %s images…', 'altpost' ),
+                /* translators: 1: number of images, 2: health issue label */
+                'health_queue_ready'  => __( 'Showing %1$s images with %2$s — select and run to update.', 'altpost' ),
+                /* translators: %s: health issue label */
+                'health_queue_empty'  => __( 'No images found with %s.', 'altpost' ),
+                'overwrite_title'     => __( 'Overwrite existing alt text?', 'altpost' ),
+                /* translators: %s: health issue label, e.g. "Duplicate alt text" */
+                'overwrite_body'      => __( 'These images already have alt text (%s). To regenerate and update them in Batch Runner, enable “Replace existing alt text when present” in Settings.', 'altpost' ),
+                'overwrite_enable'    => __( 'Enable overwrite & continue', 'altpost' ),
+                'overwrite_cancel'    => __( 'Cancel', 'altpost' ),
+                'overwrite_settings'  => __( 'Open Settings', 'altpost' ),
+                'overwrite_enabling'  => __( 'Enabling…', 'altpost' ),
+                'overwrite_failed'    => __( 'Could not enable overwrite. Try Settings.', 'altpost' ),
+                'undo_confirm'        => __( 'Undo this entire batch? Alt text will be restored for every image in the run.', 'altpost' ),
+                'undo_working'        => __( 'Undoing batch…', 'altpost' ),
+                'undo_done'           => __( 'Batch undone', 'altpost' ),
             ],
+            'health_issue' => isset( $_GET['altpost_health'] ) ? sanitize_key( wp_unslash( $_GET['altpost_health'] ) ) : '', // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only deep-link filter.
+            'health_labels' => array_merge(
+                class_exists( 'ALTPOST_Health' ) ? ALTPOST_Health::issue_labels() : [],
+                [
+                    'ml_incomplete' => __( 'incomplete multilingual runs', 'altpost' ),
+                ]
+            ),
             'pricing_url' => $pricing_url,
             'license_url' => ALTPOST_Edition::license_admin_url(),
             'upgrade_url' => $upgrade_url,
@@ -424,13 +571,20 @@ class ALTPOST_Admin {
         add_settings_field( 'max_length', __( 'Max Alt Length', 'altpost' ), [ $this, 'field_max_length' ], 'altpost', 'altpost_output' );
         add_settings_field( 'brand_suffix', __( 'Brand Suffix', 'altpost' ), [ $this, 'field_brand_suffix' ], 'altpost', 'altpost_output' );
 
+        if ( class_exists( 'ALTPOST_Multilingual' ) && ALTPOST_Multilingual::is_active() ) {
+            add_settings_section( 'altpost_multilingual', __( 'Multilingual', 'altpost' ), [ $this, 'section_multilingual_intro' ], 'altpost' );
+            add_settings_field( 'multilingual_langs', __( 'Generate for languages', 'altpost' ), [ $this, 'field_multilingual_langs' ], 'altpost', 'altpost_multilingual' );
+        }
+
         if ( ! ALTPOST_Edition::is_org() ) {
-            add_settings_field( 'generate_title_desc', __( 'Generate Title & Description', 'altpost' ), [ $this, 'field_generate_title_desc' ], 'altpost', 'altpost_output' );
+            add_settings_field( 'generate_title_desc', __( 'Generate Title, Caption & Description', 'altpost' ), [ $this, 'field_generate_title_desc' ], 'altpost', 'altpost_output' );
         }
 
         add_settings_section( 'altpost_behave', __( 'Behavior', 'altpost' ), '__return_false', 'altpost' );
         add_settings_field( 'overwrite', __( 'Overwrite Existing', 'altpost' ), [ $this, 'field_overwrite' ], 'altpost', 'altpost_behave' );
         add_settings_field( 'ignore_filename_alt', __( 'Treat Filename As Empty', 'altpost' ), [ $this, 'field_ignore_filename' ], 'altpost', 'altpost_behave' );
+        add_settings_field( 'rename_files', __( 'Rename Generic Filenames', 'altpost' ), [ $this, 'field_rename_files' ], 'altpost', 'altpost_behave' );
+        add_settings_field( 'sync_content_alt', __( 'Sync Alt Into Post Content', 'altpost' ), [ $this, 'field_sync_content_alt' ], 'altpost', 'altpost_behave' );
 
         if ( ALTPOST_Edition::has_module( 'background' ) ) {
             add_settings_field( 'auto_on_upload', __( 'Auto-Generate On Upload', 'altpost' ), [ $this, 'field_auto_upload' ], 'altpost', 'altpost_behave' );
@@ -465,12 +619,17 @@ class ALTPOST_Admin {
         // Normalise legacy values to the new tier slugs on save.
         $legacy_to_tier = [ 'gpt-4o-mini' => 'standard', 'gpt-4o' => 'premium' ];
         $out['model']   = $legacy_to_tier[ $raw_model ] ?? $raw_model;
-        $out['language']     = isset( $input['language'] ) ? sanitize_text_field( $input['language'] ) : 'en';
+        $lang_in = isset( $input['language'] ) ? sanitize_text_field( $input['language'] ) : '';
+        $lang_code = function_exists( 'altpost_normalize_language_code' ) ? altpost_normalize_language_code( $lang_in ) : $lang_in;
+        $out['language'] = '' !== $lang_code
+            ? $lang_code
+            : ( function_exists( 'altpost_site_default_language_code' ) ? altpost_site_default_language_code() : 'en' );
         $out['brand_suffix'] = isset( $input['brand_suffix'] ) ? sanitize_text_field( $input['brand_suffix'] ) : '';
         $out['max_length']   = isset( $input['max_length'] ) ? max( 60, min( 250, (int) $input['max_length'] ) ) : 125;
         $out['timeout']      = isset( $input['timeout'] ) ? max( 10, min( 120, (int) $input['timeout'] ) ) : 45;
         $out['overwrite']            = ! empty( $input['overwrite'] ) ? 1 : 0;
         $out['ignore_filename_alt']  = ! empty( $input['ignore_filename_alt'] ) ? 1 : 0;
+        $out['rename_files']         = ! empty( $input['rename_files'] ) ? 1 : 0;
         $out['auto_on_upload']       = ! empty( $input['auto_on_upload'] ) ? 1 : 0;
         $out['dark_mode']            = 0; // Dark mode removed; keep option cleared for upgrades.
         $out['use_context']          = ! empty( $input['use_context'] ) ? 1 : 0;
@@ -479,6 +638,34 @@ class ALTPOST_Admin {
         $out['generate_title_desc']  = ! empty( $input['generate_title_desc'] ) ? 1 : 0;
         $out['broken_auto_scan']     = ! empty( $input['broken_auto_scan'] ) ? 1 : 0;
         $out['broken_email']         = isset( $input['broken_email'] ) ? sanitize_email( $input['broken_email'] ) : '';
+
+        if ( class_exists( 'ALTPOST_Multilingual' ) && ALTPOST_Multilingual::is_active() ) {
+            $available = array_keys( ALTPOST_Multilingual::languages() );
+            $raw_langs = isset( $input['multilingual_langs'] ) && is_array( $input['multilingual_langs'] )
+                ? $input['multilingual_langs']
+                : [];
+            $clean = [];
+            foreach ( $raw_langs as $code ) {
+                $code = sanitize_text_field( (string) $code );
+                if ( in_array( $code, $available, true ) ) {
+                    $clean[] = $code;
+                }
+            }
+            if ( empty( $clean ) ) {
+                $clean = [ ALTPOST_Multilingual::default_language() ];
+            }
+            $out['multilingual_langs'] = array_values( array_unique( $clean ) );
+        }
+
+        $was_sync = ! empty( $current['sync_content_alt'] );
+        $now_sync = ! empty( $input['sync_content_alt'] );
+        $out['sync_content_alt'] = $now_sync ? 1 : 0;
+        if ( ! $now_sync || ( $now_sync && ! $was_sync ) ) {
+            // Off, or freshly enabled: require dry-run confirmation before syncing.
+            $out['sync_content_confirmed'] = 0;
+        } else {
+            $out['sync_content_confirmed'] = ! empty( $current['sync_content_confirmed'] ) ? 1 : 0;
+        }
 
         // Fallback image is stored as its own option via ALTPOST_Redirects so it's
         // accessible without loading the full options array on every front-end request.
@@ -504,7 +691,7 @@ class ALTPOST_Admin {
      */
     public function section_managed_intro() {
         echo '<p class="description" style="max-width:720px;">';
-        esc_html_e( 'AltPost handles all the AI for you — no API keys, no separate billing. Start free with 10 images per month, or add a license key anytime to unlock more.', 'altpost' );
+        esc_html_e( 'AltPost handles all the AI for you — no API keys, no separate billing. Start free with 60 images in your first month (then 15/month), or add a license key anytime to unlock more.', 'altpost' );
         echo '</p>';
     }
 
@@ -556,8 +743,8 @@ class ALTPOST_Admin {
             } else {
                 echo '<p class="description" style="color:#d63638;">'
                     . esc_html__( 'Free tier requires email registration before you can generate alt text.', 'altpost' )
-                    . ' <a href="' . esc_url( admin_url( 'admin.php?page=altpost-setup' ) ) . '">'
-                    . esc_html__( 'Complete setup', 'altpost' ) . ' &rarr;</a></p>';
+                    . ' <a href="' . esc_url( admin_url( 'admin.php?page=altpost-dashboard' ) ) . '">'
+                    . esc_html__( 'Register on the Dashboard', 'altpost' ) . ' &rarr;</a></p>';
             }
             echo '<p class="description">'
                 . esc_html__( 'You are on the free tier — no license key needed. Upgrade anytime for more credits and features.', 'altpost' )
@@ -624,10 +811,27 @@ class ALTPOST_Admin {
     }
 
     public function field_language() {
-        $o   = get_option( ALTPOST_OPTIONS_KEY, [] );
-        $val = isset( $o['language'] ) ? $o['language'] : 'en';
-        echo '<input type="text" name="' . esc_attr( ALTPOST_OPTIONS_KEY ) . '[language]" value="' . esc_attr( $val ) . '" class="regular-text" placeholder="en, es, fr, de…" />';
-        echo '<p class="description">' . esc_html__( 'Language code or name. Example: en, es, fr, de.', 'altpost' ) . '</p>';
+        $o        = get_option( ALTPOST_OPTIONS_KEY, [] );
+        $val      = function_exists( 'altpost_effective_language_code' ) ? altpost_effective_language_code( $o ) : 'en';
+        $langs    = function_exists( 'altpost_major_languages' ) ? altpost_major_languages() : [ 'en' => 'English' ];
+        $site     = function_exists( 'altpost_site_default_language_code' ) ? altpost_site_default_language_code() : 'en';
+        $site_lbl = isset( $langs[ $site ] ) ? $langs[ $site ] : $site;
+
+        echo '<select name="' . esc_attr( ALTPOST_OPTIONS_KEY ) . '[language]" id="altpost-language">';
+        foreach ( $langs as $code => $label ) {
+            printf(
+                '<option value="%1$s" %2$s>%3$s</option>',
+                esc_attr( $code ),
+                selected( $val, $code, false ),
+                esc_html( $label )
+            );
+        }
+        echo '</select>';
+        echo '<p class="description">' . sprintf(
+            /* translators: %s: site default language name */
+            esc_html__( 'Defaults to your WordPress site language (%s). Change anytime — AltPost generates alt text in the selected language.', 'altpost' ),
+            esc_html( $site_lbl )
+        ) . '</p>';
     }
 
     public function field_max_length() {
@@ -643,26 +847,62 @@ class ALTPOST_Admin {
         echo '<p class="description">' . esc_html__( 'Optional text appended after an em-dash.', 'altpost' ) . '</p>';
     }
 
+    public function section_multilingual_intro() {
+        $driver = ALTPOST_Multilingual::driver();
+        $slug   = $driver ? $driver->slug() : '';
+        echo '<p class="description" style="max-width:720px;">';
+        if ( 'wpml' === $slug ) {
+            esc_html_e( 'WPML detected. Select which languages should receive AI alt text. Each language costs 1 credit per image.', 'altpost' );
+        } elseif ( 'polylang' === $slug ) {
+            esc_html_e( 'Polylang detected. Select which languages should receive AI alt text. Each language costs 1 credit per image.', 'altpost' );
+        } else {
+            esc_html_e( 'Select which languages should receive AI alt text. Each language costs 1 credit per image.', 'altpost' );
+        }
+        if ( $driver && $driver->uses_duplicated_media() ) {
+            echo ' ' . esc_html__( 'Media is duplicated per language — alt text is written to each language’s attachment.', 'altpost' );
+        } else {
+            echo ' ' . esc_html__( 'A single attachment is shared — extra languages are stored in meta and served on the frontend for the current language.', 'altpost' );
+        }
+        echo '</p>';
+    }
+
+    public function field_multilingual_langs() {
+        $o        = get_option( ALTPOST_OPTIONS_KEY, [] );
+        $selected = isset( $o['multilingual_langs'] ) && is_array( $o['multilingual_langs'] )
+            ? $o['multilingual_langs']
+            : [ ALTPOST_Multilingual::default_language() ];
+        $langs    = ALTPOST_Multilingual::languages();
+        $default  = ALTPOST_Multilingual::default_language();
+
+        echo '<fieldset>';
+        foreach ( $langs as $code => $info ) {
+            $label = (string) ( $info['name'] ?? $code );
+            if ( $code === $default ) {
+                $label .= ' (' . __( 'default', 'altpost' ) . ')';
+            }
+            echo '<label style="display:block;margin:4px 0;">';
+            echo '<input type="checkbox" name="' . esc_attr( ALTPOST_OPTIONS_KEY ) . '[multilingual_langs][]" value="' . esc_attr( $code ) . '" ';
+            checked( in_array( $code, $selected, true ), true );
+            echo ' /> ' . esc_html( $label . ' — ' . $code );
+            echo '</label>';
+        }
+        echo '</fieldset>';
+        echo '<p class="description" id="altpost-ml-credit-estimate"><strong>'
+            . esc_html( ALTPOST_Multilingual::credit_estimate_label( 1 ) )
+            . '</strong></p>';
+        echo '<p class="description">' . esc_html__( 'Default language only is selected unless you check additional languages.', 'altpost' ) . '</p>';
+    }
+
     public function field_generate_title_desc() {
         $o   = get_option( ALTPOST_OPTIONS_KEY, [] );
         $val = ! empty( $o['generate_title_desc'] );
-        $can = ALTPOST_License::can( 'title_description' );
 
         echo '<label><input type="checkbox" name="' . esc_attr( ALTPOST_OPTIONS_KEY ) . '[generate_title_desc]" value="1" ';
         checked( $val, true );
-        disabled( ! $can, true );
         echo ' /> ';
-        esc_html_e( 'Also generate Image Title and Description (in addition to alt text)', 'altpost' );
+        esc_html_e( 'Also fill Image Title, Caption, and Description from the alt text', 'altpost' );
         echo '</label>';
-
-        if ( ! $can ) {
-            echo '<p class="description" style="color:#d63638;">'
-                . esc_html__( 'Requires Standard or Max plan.', 'altpost' )
-                . ' <a href="' . esc_url( ALTPOST_Edition::pricing_admin_url() ) . '">'
-                . esc_html__( 'Upgrade', 'altpost' ) . ' &rarr;</a></p>';
-        } else {
-            echo '<p class="description">' . esc_html__( 'Fills the WordPress attachment Title (max 60 chars) and Description (1-2 sentences) at the same time as alt text. Uses one API call so cost is the same.', 'altpost' ) . '</p>';
-        }
+        echo '<p class="description">' . esc_html__( 'No extra AI cost — Title, Caption, and Description are copied from the alt text already generated. Empty caption/description and filename-like titles (for example 6@2x) are always filled. When this is checked, existing values are replaced too.', 'altpost' ) . '</p>';
     }
 
     public function field_overwrite() {
@@ -679,6 +919,83 @@ class ALTPOST_Admin {
         echo '<label><input type="checkbox" name="' . esc_attr( ALTPOST_OPTIONS_KEY ) . '[ignore_filename_alt]" value="1" ';
         checked( $val, true );
         echo ' /> ' . esc_html__( 'Treat alt text that looks like a filename (e.g. IMG_1234.jpg) as missing', 'altpost' ) . '</label>';
+    }
+
+    public function field_rename_files() {
+        $o   = get_option( ALTPOST_OPTIONS_KEY, [] );
+        $val = ! empty( $o['rename_files'] );
+        echo '<label><input type="checkbox" name="' . esc_attr( ALTPOST_OPTIONS_KEY ) . '[rename_files]" value="1" ';
+        checked( $val, true );
+        echo ' /> ' . esc_html__( 'Rename generic filenames (e.g. image-1.jpg, IMG_1234.png) to descriptive, SEO-friendly names when generating alt text', 'altpost' ) . '</label>';
+        $this->render_help_tip(
+            /* translators: Tooltip for Rename Generic Filenames setting. */
+            __( 'Recommended. Names like image-1.jpg hurt SEO and make media hard to find. When alt text is generated, AI also renames the file to a descriptive slug — same credit; updates the file and attachment metadata.', 'altpost' )
+        );
+        echo '<p class="description">' . esc_html__( 'Recommended. Uses the same AI credit as alt generation. Off by default. Updates the file on disk and WordPress attachment metadata.', 'altpost' ) . '</p>';
+    }
+
+    public function field_sync_content_alt() {
+        $o         = get_option( ALTPOST_OPTIONS_KEY, [] );
+        $val       = ! empty( $o['sync_content_alt'] );
+        $confirmed = ! empty( $o['sync_content_confirmed'] );
+
+        echo '<label><input type="checkbox" name="' . esc_attr( ALTPOST_OPTIONS_KEY ) . '[sync_content_alt]" value="1" ';
+        checked( $val, true );
+        echo ' /> ' . esc_html__( 'Also update the alt attribute wherever this image appears in post content (off by default)', 'altpost' ) . '</label>';
+        $this->render_help_tip(
+            /* translators: Tooltip for Sync Alt Into Post Content setting. */
+            __( 'Recommended. Media Library alt alone does not update images already embedded in posts. Sync keeps Gutenberg, classic, and Elementor markup matching the attachment alt. Preview and confirm before the first run.', 'altpost' )
+        );
+        echo '<p class="description">' . esc_html__( 'Recommended. Updates Gutenberg, classic markup, and Elementor image widgets to match the attachment alt. Skips revisions. Run Preview, then Confirm, before the first sync.', 'altpost' ) . '</p>';
+
+        echo '<p style="margin-top:8px;">';
+        echo '<button type="button" class="button" id="altpost-content-sync-preview">' . esc_html__( 'Preview content updates', 'altpost' ) . '</button> ';
+        echo '<button type="button" class="button button-primary" id="altpost-content-sync-confirm" ' . disabled( ! $val || $confirmed, true, false ) . '>' . esc_html__( 'Confirm & enable sync', 'altpost' ) . '</button>';
+        echo '</p>';
+        echo '<p id="altpost-content-sync-preview-result" class="description" style="margin-top:6px;">';
+        if ( $val && ! $confirmed ) {
+            esc_html_e( 'Save settings with this option enabled, then run Preview and Confirm before syncing begins.', 'altpost' );
+        } elseif ( $val && $confirmed ) {
+            esc_html_e( 'Content sync is enabled and confirmed.', 'altpost' );
+        }
+        echo '</p>';
+        ?>
+        <script>
+        (function ($) {
+            var $result = $('#altpost-content-sync-preview-result');
+            $('#altpost-content-sync-preview').on('click', function () {
+                $result.text(<?php echo wp_json_encode( __( 'Scanning…', 'altpost' ) ); ?>);
+                $.post(ALTPOST.ajax, { action: 'altpost_content_sync_preview', nonce: ALTPOST.nonce })
+                    .done(function (resp) {
+                        if (!resp || !resp.success) {
+                            $result.text(<?php echo wp_json_encode( __( 'Preview failed.', 'altpost' ) ); ?>);
+                            return;
+                        }
+                        var d = resp.data || {};
+                        $result.text(
+                            (d.message || '') +
+                            (d.confirmed ? '' : ' ' + <?php echo wp_json_encode( __( 'Click Confirm & enable sync to allow updates.', 'altpost' ) ); ?>)
+                        );
+                        if (!d.confirmed) {
+                            $('#altpost-content-sync-confirm').prop('disabled', false);
+                        }
+                    })
+                    .fail(function () {
+                        $result.text(<?php echo wp_json_encode( __( 'Preview failed.', 'altpost' ) ); ?>);
+                    });
+            });
+            $('#altpost-content-sync-confirm').on('click', function () {
+                $.post(ALTPOST.ajax, { action: 'altpost_content_sync_confirm', nonce: ALTPOST.nonce })
+                    .done(function (resp) {
+                        if (resp && resp.success) {
+                            $result.text(<?php echo wp_json_encode( __( 'Content sync is enabled and confirmed.', 'altpost' ) ); ?>);
+                            $('#altpost-content-sync-confirm').prop('disabled', true);
+                        }
+                    });
+            });
+        })(jQuery);
+        </script>
+        <?php
     }
 
     public function field_auto_upload() {
@@ -866,19 +1183,9 @@ class ALTPOST_Admin {
 
             <?php $this->render_nav( 'dashboard' ); ?>
 
-            <?php if ( ! ALTPOST_License::can_generate() && ! ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE ) ) : ?>
-            <div class="altpost-panel altpost-register-prompt" style="border-left:4px solid #dba617;margin-bottom:16px;">
-                <h2><?php esc_html_e( 'Complete setup to start generating', 'altpost' ); ?></h2>
-                <p class="description">
-                    <?php esc_html_e( 'Register your email for the free tier (10 images/month) or activate a license key to unlock batch processing.', 'altpost' ); ?>
-                </p>
-                <p>
-                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=altpost-setup' ) ); ?>" class="button button-primary">
-                        <?php esc_html_e( 'Open setup wizard', 'altpost' ); ?>
-                    </a>
-                </p>
-            </div>
-            <?php endif; ?>
+            <?php $this->render_dashboard_registration(); ?>
+
+            <?php $this->render_health_panel(); ?>
 
             <div class="altpost-grid">
                 <div class="altpost-card tone-blue">
@@ -929,11 +1236,12 @@ class ALTPOST_Admin {
                 </div>
             </div>
 
-            <div class="altpost-panel">
+            <div class="altpost-panel" id="altpost-batch-panel" tabindex="-1">
                 <h2><?php esc_html_e( 'Batch Runner', 'altpost' ); ?></h2>
                 <p class="description">
                     <?php esc_html_e( 'Review images missing alt text, choose which ones to process, then run. Credits are only used for selected images.', 'altpost' ); ?>
                 </p>
+                <div class="altpost-queue-filter-status" id="altpost-queue-filter-status" aria-live="polite" hidden></div>
                 <div class="altpost-controls">
                     <label>
                         <?php esc_html_e( 'Images per tick', 'altpost' ); ?>
@@ -1039,6 +1347,7 @@ class ALTPOST_Admin {
                         <button type="button" class="altpost-results-filter" data-status="edited"><?php esc_html_e( 'Edited', 'altpost' ); ?> <span class="altpost-results-filter-count" data-count-for="edited">0</span></button>
                         <button type="button" class="altpost-results-filter" data-status="rolled back"><?php esc_html_e( 'Rolled back', 'altpost' ); ?> <span class="altpost-results-filter-count" data-count-for="rolled back">0</span></button>
                         <button type="button" class="altpost-results-filter" data-status="failed"><?php esc_html_e( 'Failed', 'altpost' ); ?> <span class="altpost-results-filter-count" data-count-for="failed">0</span></button>
+                        <button type="button" class="altpost-results-filter" data-status="incomplete"><?php esc_html_e( 'Incomplete', 'altpost' ); ?> <span class="altpost-results-filter-count" data-count-for="incomplete">0</span></button>
                     </div>
                     <div class="altpost-results-empty-msg" id="altpost-results-empty-msg" style="display:none;">
                         <?php esc_html_e( 'No results match your search.', 'altpost' ); ?>
@@ -1051,13 +1360,14 @@ class ALTPOST_Admin {
                             <tr>
                                 <th style="width:80px;"><?php esc_html_e( 'Preview', 'altpost' ); ?></th>
                                 <th style="width:70px;">ID</th>
+                                <th style="width:70px;"><?php esc_html_e( 'Lang', 'altpost' ); ?></th>
                                 <th><?php esc_html_e( 'Alt Text', 'altpost' ); ?></th>
                                 <th style="width:100px;"><?php esc_html_e( 'Status', 'altpost' ); ?></th>
                                 <th style="width:190px;"><?php esc_html_e( 'Actions', 'altpost' ); ?></th>
                             </tr>
                         </thead>
                         <tbody id="altpost-results">
-                            <tr class="altpost-empty-row"><td colspan="5"><?php esc_html_e( 'No results yet. Click Start to begin.', 'altpost' ); ?></td></tr>
+                            <tr class="altpost-empty-row"><td colspan="6"><?php esc_html_e( 'No results yet. Click Start to begin.', 'altpost' ); ?></td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -1077,12 +1387,34 @@ class ALTPOST_Admin {
                 </div>
             </div>
         </div>
+
+        <!-- Health filter: enable overwrite before regenerating existing alt text -->
+        <div class="altpost-modal" id="altpost-overwrite-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="altpost-overwrite-title">
+            <div class="altpost-modal-backdrop" data-close="1"></div>
+            <div class="altpost-modal-dialog altpost-modal-dialog--compact" role="document">
+                <button type="button" class="altpost-modal-close" data-close="1" aria-label="<?php esc_attr_e( 'Close', 'altpost' ); ?>">&times;</button>
+                <h2 id="altpost-overwrite-title"><?php esc_html_e( 'Overwrite existing alt text?', 'altpost' ); ?></h2>
+                <div class="altpost-modal-body">
+                    <p id="altpost-overwrite-message"></p>
+                    <p class="description">
+                        <a id="altpost-overwrite-settings-link" href="<?php echo esc_url( admin_url( 'admin.php?page=altpost-settings' ) ); ?>">
+                            <?php esc_html_e( 'Open Settings', 'altpost' ); ?>
+                        </a>
+                    </p>
+                </div>
+                <div class="altpost-modal-actions">
+                    <button type="button" class="button" data-close="1" id="altpost-overwrite-cancel"><?php esc_html_e( 'Cancel', 'altpost' ); ?></button>
+                    <button type="button" class="button button-primary" id="altpost-overwrite-enable"><?php esc_html_e( 'Enable overwrite & continue', 'altpost' ); ?></button>
+                </div>
+            </div>
+        </div>
         <?php
     }
 
     /**
-     * First-run nudge — shown on every plugin admin page until the user
-     * configures any API key (any provider counts).  Dismissable per-user.
+     * First-run nudge — shown on AltPost admin pages (except Dashboard / setup)
+     * until free registration or a paid license is in place. Dismissable per-user.
+     * Hidden on Dashboard because the inline register form is already shown there.
      */
     public function maybe_show_setup_notice() {
         if ( ! current_user_can( 'manage_options' ) ) return;
@@ -1094,18 +1426,23 @@ class ALTPOST_Admin {
         if ( 'admin_page_altpost-setup' === $screen->id ) {
             return; // Already on the wizard.
         }
+        // Dashboard already has the inline free registration form — avoid duplicate CTA.
+        if ( 'toplevel_page_altpost-dashboard' === $screen->id ) {
+            return;
+        }
 
         // Skip once setup is complete — paid license or free registration.
         if ( ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE )
             || ALTPOST_License::is_setup_complete() ) {
             return;
         }
+        $dashboard_url = admin_url( 'admin.php?page=altpost-dashboard' );
         ?>
         <div class="notice notice-info is-dismissible" id="altpost-setup-notice">
-            <p style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <p>
                 <strong>AltPost:</strong>
-                <?php esc_html_e( 'Welcome! Register your email to start free with 10 images per month — or activate a license key.', 'altpost' ); ?>
-                <a href="<?php echo esc_url( admin_url( 'admin.php?page=altpost-setup' ) ); ?>" class="button button-primary"><?php esc_html_e( 'Complete setup', 'altpost' ); ?></a>
+                <?php esc_html_e( 'Welcome! Register your email on the Dashboard to start free with 60 images in your first month (then 15/month).', 'altpost' ); ?>
+                <a href="<?php echo esc_url( $dashboard_url ); ?>"><?php esc_html_e( 'Open Dashboard', 'altpost' ); ?></a>
             </p>
         </div>
         <?php
@@ -1122,7 +1459,10 @@ class ALTPOST_Admin {
             return;
         }
         $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-        if ( $screen && 'admin_page_altpost-setup' === $screen->id ) {
+        if ( $screen && (
+            'admin_page_altpost-setup' === $screen->id
+            || 'toplevel_page_altpost-dashboard' === $screen->id
+        ) ) {
             return;
         }
         if ( ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE )
@@ -1209,7 +1549,6 @@ class ALTPOST_Admin {
         $data        = ALTPOST_License::get_license_data();
         $current_key = (string) ( $data['key'] ?? '' );
         $pricing_url = ALTPOST_Edition::pricing_admin_url();
-        $admin_email = get_option( 'admin_email' );
         $is_org      = ALTPOST_Edition::is_org();
         ?>
         <div class="wrap altpost-wrap altpost-setup-wrap">
@@ -1231,11 +1570,11 @@ class ALTPOST_Admin {
                 </p>
                 <ul style="max-width:680px;list-style:disc;margin-left:20px;">
                     <li><?php esc_html_e( 'No OpenAI / Gemini / Claude account required', 'altpost' ); ?></li>
-                    <li><?php esc_html_e( 'Start free with 10 images — upgrade any time', 'altpost' ); ?></li>
+                    <li><?php esc_html_e( 'Start free with 60 images in month one, then 15/month — upgrade any time', 'altpost' ); ?></li>
                     <li><?php esc_html_e( 'Batch-process your whole media library in a few clicks', 'altpost' ); ?></li>
                 </ul>
                 <p style="margin-top:20px;">
-                    <button type="button" class="button button-primary altpost-setup-next" data-next="2"><?php esc_html_e( 'Continue with Free (10 images/month)', 'altpost' ); ?> &rarr;</button>
+                    <button type="button" class="button button-primary altpost-setup-next" data-next="2"><?php esc_html_e( 'Continue with Free (60 first month)', 'altpost' ); ?> &rarr;</button>
                     <?php if ( ! $is_org ) : ?>
                     <button type="button" class="button altpost-setup-next" data-next="3"><?php esc_html_e( 'I have a license key', 'altpost' ); ?> &rarr;</button>
                     <?php endif; ?>
@@ -1246,32 +1585,11 @@ class ALTPOST_Admin {
             <div class="altpost-panel altpost-setup-pane" data-pane="2" style="display:none;">
                 <h2><?php esc_html_e( 'Register for the free tier', 'altpost' ); ?></h2>
                 <p class="description" style="max-width:680px;">
-                    <?php esc_html_e( 'Enter your email to unlock 10 free AI-generated images per month. No credit card required.', 'altpost' ); ?>
+                    <?php esc_html_e( 'Enter your email to unlock 60 free AI-generated images in your first month (then 15/month). No credit card required.', 'altpost' ); ?>
                 </p>
 
-                <div class="altpost-setup-register-form" style="max-width:480px;">
-                    <p>
-                        <label for="altpost-reg-email"><strong><?php esc_html_e( 'Email address', 'altpost' ); ?></strong> <span class="required">*</span></label><br />
-                        <input type="email" id="altpost-reg-email" class="regular-text" value="<?php echo esc_attr( $admin_email ); ?>" required style="width:100%;max-width:400px;" />
-                    </p>
-                    <p>
-                        <label for="altpost-reg-name"><strong><?php esc_html_e( 'Name', 'altpost' ); ?></strong> <span class="description"><?php esc_html_e( '(optional)', 'altpost' ); ?></span></label><br />
-                        <input type="text" id="altpost-reg-name" class="regular-text" value="" style="width:100%;max-width:400px;" />
-                    </p>
-                    <p>
-                        <label>
-                            <input type="checkbox" id="altpost-reg-consent" value="1" />
-                            <?php if ( $is_org ) : ?>
-                                <?php esc_html_e( 'Optional: send me occasional product updates and tips from A63 Digital. You can unsubscribe at any time.', 'altpost' ); ?>
-                            <?php else : ?>
-                                <?php esc_html_e( 'I agree to receive occasional product updates and tips from A63 Digital about AltPost. You can unsubscribe at any time.', 'altpost' ); ?>
-                            <?php endif; ?>
-                        </label>
-                    </p>
-                    <p>
-                        <button type="button" class="button button-primary" id="altpost-register-free"><?php esc_html_e( 'Continue with Free', 'altpost' ); ?></button>
-                        <span class="altpost-inline-status" id="altpost-register-status"></span>
-                    </p>
+                <div class="altpost-setup-register-form">
+                    <?php $this->render_register_free_fields( __( 'Continue with Free', 'altpost' ) ); ?>
                 </div>
 
                 <p style="margin-top:20px;">
@@ -1300,7 +1618,7 @@ class ALTPOST_Admin {
                     <?php
                     printf(
                         /* translators: %s: pricing link */
-                        esc_html__( 'Need more than 10 images per month? %s', 'altpost' ),
+                        esc_html__( 'Need more than the free monthly allowance? %s', 'altpost' ),
                         '<a href="' . esc_url( $pricing_url ) . '">' . esc_html__( 'View plans', 'altpost' ) . '</a>'
                     );
                     ?>
@@ -1351,7 +1669,7 @@ class ALTPOST_Admin {
             <?php $this->render_page_header( __( 'Upgrade to AltPost Pro', 'altpost' ) ); ?>
             <?php $this->render_nav( 'upgrade' ); ?>
 
-            <div class="altpost-panel" style="max-width:960px;">
+            <div class="altpost-panel" style="max-width:1100px;">
                 <h2><?php esc_html_e( 'Your free account', 'altpost' ); ?></h2>
                 <?php if ( $registered && ! empty( $reg['email'] ) ) : ?>
                     <p><?php
@@ -1372,53 +1690,88 @@ class ALTPOST_Admin {
                         );
                     }
                 ?></p>
+                <p class="description">
+                    <?php esc_html_e( 'Free tier: 60 images in your first month, then 15 images per month.', 'altpost' ); ?>
+                </p>
             </div>
 
-            <div class="altpost-panel" style="max-width:960px;">
+            <div class="altpost-panel" style="max-width:1100px;">
                 <h2><?php esc_html_e( 'Plans & pricing', 'altpost' ); ?></h2>
-                <p class="description" style="margin-bottom:16px;">
+                <p class="description" style="margin-bottom:12px;">
                     <?php esc_html_e( 'AltPost Pro is a separate plugin from a63.ai. Pick a plan below — checkout and license keys are handled on a63.ai.', 'altpost' ); ?>
                 </p>
 
-                <div class="altpost-pricing-grid">
+                <div style="margin-bottom:20px;">
+                    <div class="altpost-billing-toggle" id="altpost-upgrade-billing-toggle">
+                        <button type="button" class="altpost-billing-btn altpost-billing-active" data-interval="monthly"><?php esc_html_e( 'Monthly', 'altpost' ); ?></button>
+                        <button type="button" class="altpost-billing-btn" data-interval="yearly"><?php esc_html_e( 'Yearly', 'altpost' ); ?> <span style="opacity:.85;">(<?php esc_html_e( 'save up to 20%', 'altpost' ); ?>)</span></button>
+                    </div>
+                </div>
+
+                <div class="altpost-pricing-grid altpost-upgrade-pricing" data-billing="monthly">
                     <div class="altpost-plan is-current">
                         <div class="altpost-plan-name"><?php esc_html_e( 'Free', 'altpost' ); ?></div>
                         <div class="altpost-plan-price"><span class="altpost-price-val">&euro;0</span><span> / <?php esc_html_e( 'mo', 'altpost' ); ?></span></div>
                         <div class="altpost-plan-period"><?php esc_html_e( 'This WordPress.org plugin', 'altpost' ); ?></div>
                         <ul class="altpost-plan-features">
-                            <li><span class="yes">&#10003;</span> <?php esc_html_e( '10 images / month', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( '60 images first month, then 15/month', 'altpost' ); ?></li>
                             <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Batch runner, edit & rollback', 'altpost' ); ?></li>
-                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'JPEG, PNG, GIF, WebP, BMP, SVG, HEIC', 'altpost' ); ?></li>
-                            <li><span class="no">&#10007;</span> <?php esc_html_e( 'Context-aware SEO alt text', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'AI filename renaming', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Alt Text Health Score', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Compliance Report (PDF / CSV)', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'WPML & Polylang support', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Batch history & undo', 'altpost' ); ?></li>
+                            <li><span class="no">&#10007;</span> <?php esc_html_e( 'Context-aware alt text', 'altpost' ); ?></li>
+                            <li><span class="no">&#10007;</span> <?php esc_html_e( 'Title, caption & description', 'altpost' ); ?></li>
                             <li><span class="no">&#10007;</span> <?php esc_html_e( 'Background processing', 'altpost' ); ?></li>
+                            <li><span class="no">&#10007;</span> <?php esc_html_e( 'Auto-generate on upload', 'altpost' ); ?></li>
                         </ul>
                         <span class="altpost-plan-cta altpost-cta-current"><?php esc_html_e( 'Current plan', 'altpost' ); ?></span>
                     </div>
 
                     <div class="altpost-plan altpost-plan-featured">
                         <div class="altpost-plan-name"><?php esc_html_e( 'Standard', 'altpost' ); ?></div>
-                        <div class="altpost-plan-price"><span class="altpost-price-val">&euro;9</span><span> / <?php esc_html_e( 'mo', 'altpost' ); ?></span></div>
-                        <div class="altpost-plan-period"><?php esc_html_e( 'or €89 / year (save 18%)', 'altpost' ); ?></div>
+                        <div class="altpost-plan-price">
+                            <span class="altpost-price-monthly"><span class="altpost-price-val">&euro;9</span><span> / <?php esc_html_e( 'mo', 'altpost' ); ?></span></span>
+                            <span class="altpost-price-yearly" hidden><span class="altpost-price-val">&euro;89</span><span> / <?php esc_html_e( 'year', 'altpost' ); ?></span></span>
+                        </div>
+                        <div class="altpost-plan-period">
+                            <span class="altpost-price-monthly"><?php esc_html_e( 'or €89 / year (save 18%)', 'altpost' ); ?></span>
+                            <span class="altpost-price-yearly" hidden><strong><?php esc_html_e( 'Save 18%', 'altpost' ); ?></strong> <?php esc_html_e( 'vs monthly', 'altpost' ); ?></span>
+                        </div>
                         <ul class="altpost-plan-features">
-                            <li><span class="yes">&#10003;</span> <?php esc_html_e( '1,500 images / month', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( '500 images / month', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Title, caption & description', 'altpost' ); ?></li>
                             <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Context-aware alt text + SEO keywords', 'altpost' ); ?></li>
-                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Title & description generation', 'altpost' ); ?></li>
                             <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Background processing', 'altpost' ); ?></li>
                             <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Auto-generate on upload', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'WooCommerce enrichment', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Multi-language & brand suffix', 'altpost' ); ?></li>
+                            <li><span class="no">&#10007;</span> <?php esc_html_e( 'Daily auto-scan', 'altpost' ); ?></li>
+                            <li><span class="no">&#10007;</span> <?php esc_html_e( 'Image Manager & Broken Scanner', 'altpost' ); ?></li>
                         </ul>
                         <?php ALTPOST_Edition::render_upgrade_link( __( 'Get Standard', 'altpost' ) . ' →', 'altpost-plan-cta altpost-cta-standard', 'upgrade_standard' ); ?>
                     </div>
 
                     <div class="altpost-plan">
                         <div class="altpost-plan-name"><?php esc_html_e( 'Max', 'altpost' ); ?></div>
-                        <div class="altpost-plan-price"><span class="altpost-price-val">&euro;29</span><span> / <?php esc_html_e( 'mo', 'altpost' ); ?></span></div>
-                        <div class="altpost-plan-period"><?php esc_html_e( 'or €279 / year (save 20%)', 'altpost' ); ?></div>
+                        <div class="altpost-plan-price">
+                            <span class="altpost-price-monthly"><span class="altpost-price-val">&euro;29</span><span> / <?php esc_html_e( 'mo', 'altpost' ); ?></span></span>
+                            <span class="altpost-price-yearly" hidden><span class="altpost-price-val">&euro;279</span><span> / <?php esc_html_e( 'year', 'altpost' ); ?></span></span>
+                        </div>
+                        <div class="altpost-plan-period">
+                            <span class="altpost-price-monthly"><?php esc_html_e( 'or €279 / year (save 20%)', 'altpost' ); ?></span>
+                            <span class="altpost-price-yearly" hidden><strong><?php esc_html_e( 'Save 20%', 'altpost' ); ?></strong> <?php esc_html_e( 'vs monthly', 'altpost' ); ?></span>
+                        </div>
                         <ul class="altpost-plan-features">
-                            <li><span class="yes">&#10003;</span> <?php esc_html_e( '10,000 images / month', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( '5,000 images / month', 'altpost' ); ?></li>
                             <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Everything in Standard', 'altpost' ); ?></li>
                             <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Image Manager & Broken Image Scanner', 'altpost' ); ?></li>
                             <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Daily auto-scan', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Deep content scan', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Unlimited rollback', 'altpost' ); ?></li>
                             <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Multi-site (up to 5)', 'altpost' ); ?></li>
+                            <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Priority email support', 'altpost' ); ?></li>
                         </ul>
                         <?php ALTPOST_Edition::render_upgrade_link( __( 'Get Max', 'altpost' ) . ' →', 'altpost-plan-cta altpost-cta-max', 'upgrade_max' ); ?>
                     </div>
@@ -1473,7 +1826,7 @@ class ALTPOST_Admin {
                     <div class="altpost-plan-price" data-prices='{"eur":"\u20ac0","usd":"$0","gbp":"\u00a30"}'><span class="altpost-price-val">&euro;0</span><span> / mo</span></div>
                     <div class="altpost-plan-period"><?php esc_html_e( 'Free forever', 'altpost' ); ?></div>
                     <ul class="altpost-plan-features">
-                        <li><span class="yes">&#10003;</span> <?php esc_html_e( '10 images / month', 'altpost' ); ?></li>
+                        <li><span class="yes">&#10003;</span> <?php esc_html_e( '60 images first month, then 15/month', 'altpost' ); ?></li>
                         <li><span class="yes">&#10003;</span> <?php esc_html_e( 'JPEG, PNG, GIF, WebP, BMP, SVG, HEIC', 'altpost' ); ?></li>
                         <li><span class="yes">&#10003;</span> <?php esc_html_e( 'No API key required', 'altpost' ); ?></li>
                         <li><span class="yes">&#10003;</span> <?php esc_html_e( 'High-quality AI vision model', 'altpost' ); ?></li>
@@ -1497,7 +1850,7 @@ class ALTPOST_Admin {
                     <div class="altpost-plan-price" data-prices='{"eur":"\u20ac9","usd":"\u20ac9","gbp":"\u20ac9"}' data-prices-yearly='{"eur":"\u20ac89","usd":"\u20ac89","gbp":"\u20ac89"}'><span class="altpost-price-val">&euro;9</span><span class="altpost-price-suffix"> / mo</span></div>
                     <div class="altpost-plan-period" data-periods='{"eur":"Billed monthly","usd":"Billed monthly","gbp":"Billed monthly"}' data-periods-yearly='{"eur":"\u20ac89/year — save 18%","usd":"\u20ac89/year — save 18%","gbp":"\u20ac89/year — save 18%"}'><?php esc_html_e( 'Billed monthly', 'altpost' ); ?></div>
                     <ul class="altpost-plan-features">
-                        <li><span class="yes">&#10003;</span> <?php esc_html_e( '1,500 images / month', 'altpost' ); ?></li>
+                        <li><span class="yes">&#10003;</span> <?php esc_html_e( '500 images / month', 'altpost' ); ?></li>
                         <li><span class="yes">&#10003;</span> <?php esc_html_e( 'JPEG, PNG, GIF, WebP, BMP, SVG, HEIC', 'altpost' ); ?></li>
                         <li><span class="yes">&#10003;</span> <?php esc_html_e( 'High-quality AI vision model', 'altpost' ); ?></li>
                         <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Unlimited batch size', 'altpost' ); ?></li>
@@ -1529,7 +1882,7 @@ class ALTPOST_Admin {
                     <div class="altpost-plan-price" data-prices='{"eur":"\u20ac29","usd":"\u20ac29","gbp":"\u20ac29"}' data-prices-yearly='{"eur":"\u20ac279","usd":"\u20ac279","gbp":"\u20ac279"}'><span class="altpost-price-val">&euro;29</span><span class="altpost-price-suffix"> / mo</span></div>
                     <div class="altpost-plan-period" data-periods='{"eur":"Billed monthly","usd":"Billed monthly","gbp":"Billed monthly"}' data-periods-yearly='{"eur":"\u20ac279/year — save 20%","usd":"\u20ac279/year — save 20%","gbp":"\u20ac279/year — save 20%"}'><?php esc_html_e( 'Billed monthly', 'altpost' ); ?></div>
                     <ul class="altpost-plan-features">
-                        <li><span class="yes">&#10003;</span> <?php esc_html_e( '10,000 images / month', 'altpost' ); ?></li>
+                        <li><span class="yes">&#10003;</span> <?php esc_html_e( '5,000 images / month', 'altpost' ); ?></li>
                         <li><span class="yes">&#10003;</span> <?php esc_html_e( 'JPEG, PNG, GIF, WebP, BMP, SVG, HEIC', 'altpost' ); ?></li>
                         <li><span class="yes">&#10003;</span> <?php esc_html_e( 'High-quality AI vision model', 'altpost' ); ?></li>
                         <li><span class="yes">&#10003;</span> <?php esc_html_e( 'Everything in Standard', 'altpost' ); ?></li>
@@ -1576,7 +1929,7 @@ class ALTPOST_Admin {
                     <tr><th><?php esc_html_e( 'Feature', 'altpost' ); ?></th><th>Free</th><th>Standard</th><th>Max</th></tr>
                 </thead>
                 <tbody>
-                    <tr><td><?php esc_html_e( 'Monthly image quota', 'altpost' ); ?></td><td>10</td><td>1,500</td><td>10,000</td></tr>
+                    <tr><td><?php esc_html_e( 'Monthly image quota', 'altpost' ); ?></td><td><?php esc_html_e( '60 first month, then 15', 'altpost' ); ?></td><td>500</td><td>5,000</td></tr>
                     <tr><td><?php esc_html_e( 'Supported file types', 'altpost' ); ?></td><td>JPEG, PNG, GIF, WebP, BMP, SVG, HEIC</td><td>JPEG, PNG, GIF, WebP, BMP, SVG, HEIC</td><td>JPEG, PNG, GIF, WebP, BMP, SVG, HEIC</td></tr>
                     <tr><td><?php esc_html_e( 'Batch size limit', 'altpost' ); ?></td><td><?php esc_html_e( '10 per run', 'altpost' ); ?></td><td><?php esc_html_e( 'Unlimited', 'altpost' ); ?></td><td><?php esc_html_e( 'Unlimited', 'altpost' ); ?></td></tr>
                     <tr><td><?php esc_html_e( 'AI vision model', 'altpost' ); ?></td><td><?php esc_html_e( 'High quality', 'altpost' ); ?></td><td><?php esc_html_e( 'High quality', 'altpost' ); ?></td><td><?php esc_html_e( 'High quality', 'altpost' ); ?></td></tr>
@@ -1739,7 +2092,7 @@ class ALTPOST_Admin {
             <?php $this->render_nav( 'license' ); ?>
 
             <p class="description" style="max-width:720px;margin-bottom:16px;">
-                <?php esc_html_e( 'Optional — upgrade anytime. The free tier includes 10 images per month with no license key required.', 'altpost' ); ?>
+                <?php esc_html_e( 'Optional — upgrade anytime. The free tier includes 60 images in your first month, then 15 per month, with no license key required.', 'altpost' ); ?>
             </p>
 
             <?php if ( $paddle_success ) : ?>
@@ -1879,8 +2232,10 @@ class ALTPOST_Admin {
     /* Navigation tabs */
     private function render_nav( $active ) {
         $tabs = [
-            'dashboard' => [ 'label' => __( 'Dashboard', 'altpost' ), 'url' => admin_url( 'admin.php?page=altpost-dashboard' ) ],
-            'settings'  => [ 'label' => __( 'Settings', 'altpost' ), 'url' => admin_url( 'admin.php?page=altpost-settings' ) ],
+            'dashboard'  => [ 'label' => __( 'Dashboard', 'altpost' ), 'url' => admin_url( 'admin.php?page=altpost-dashboard' ) ],
+            'history'    => [ 'label' => __( 'Batch history', 'altpost' ), 'url' => admin_url( 'admin.php?page=altpost-history' ) ],
+            'compliance' => [ 'label' => __( 'Compliance Report', 'altpost' ), 'url' => admin_url( 'admin.php?page=altpost-compliance' ) ],
+            'settings'   => [ 'label' => __( 'Settings', 'altpost' ), 'url' => admin_url( 'admin.php?page=altpost-settings' ) ],
         ];
 
         if ( ALTPOST_Edition::has_module( 'imagemanager' ) ) {
@@ -1979,12 +2334,470 @@ class ALTPOST_Admin {
         $this->verify();
 
         // phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify().
-        $page     = isset( $_POST['page'] ) ? absint( $_POST['page'] ) : 1;
-        $per_page = isset( $_POST['per_page'] ) ? absint( $_POST['per_page'] ) : 20;
-        $sort     = isset( $_POST['sort'] ) ? sanitize_key( wp_unslash( $_POST['sort'] ) ) : '';
+        $page         = isset( $_POST['page'] ) ? absint( $_POST['page'] ) : 1;
+        $per_page     = isset( $_POST['per_page'] ) ? absint( $_POST['per_page'] ) : 20;
+        $sort         = isset( $_POST['sort'] ) ? sanitize_key( wp_unslash( $_POST['sort'] ) ) : '';
+        $health_issue = isset( $_POST['health_issue'] ) ? sanitize_key( wp_unslash( $_POST['health_issue'] ) ) : '';
         // phpcs:enable WordPress.Security.NonceVerification.Missing
 
+        if ( $health_issue && class_exists( 'ALTPOST_Health' ) ) {
+            if ( 'ml_incomplete' === $health_issue && class_exists( 'ALTPOST_Multilingual' ) ) {
+                $ids = ALTPOST_Multilingual::get_incomplete_attachment_ids();
+                wp_send_json_success( ALTPOST_Runner::get_queue_preview_for_ids( $ids, $page, $per_page ) );
+            }
+            $ids = ALTPOST_Health::get_issue_ids( $health_issue );
+            wp_send_json_success( ALTPOST_Runner::get_queue_preview_for_ids( $ids, $page, $per_page ) );
+        }
+
         wp_send_json_success( ALTPOST_Runner::get_queue_preview( $page, $per_page, $sort ) );
+    }
+
+    public function ajax_health_refresh() {
+        $this->verify();
+        $result = ALTPOST_Health::get_score( true );
+        wp_send_json_success( $result );
+    }
+
+    /**
+     * Turn on Settings → Overwrite Existing so Batch Runner can regenerate alts.
+     */
+    public function ajax_enable_overwrite() {
+        $this->verify();
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => __( 'You do not have permission to change settings.', 'altpost' ) ] );
+        }
+
+        $opts = get_option( ALTPOST_OPTIONS_KEY, [] );
+        if ( ! is_array( $opts ) ) {
+            $opts = [];
+        }
+        $opts['overwrite'] = 1;
+        update_option( ALTPOST_OPTIONS_KEY, $opts, false );
+
+        wp_send_json_success( [ 'overwrite' => true ] );
+    }
+
+    public function ajax_undo_batch() {
+        $this->verify();
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify().
+        $batch_id = isset( $_POST['batch_id'] ) ? sanitize_text_field( wp_unslash( $_POST['batch_id'] ) ) : '';
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
+
+        $result = ALTPOST_History::undo_batch( $batch_id );
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( [ 'message' => $result->get_error_message() ] );
+        }
+        wp_send_json_success( $result );
+    }
+
+    /**
+     * Dry-run preview for content sync: "X occurrences in Y posts will be updated".
+     */
+    public function ajax_content_sync_preview() {
+        $this->verify();
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => 'forbidden' ] );
+        }
+        if ( ! class_exists( 'ALTPOST_Content_Sync' ) ) {
+            wp_send_json_error( [ 'message' => 'unavailable' ] );
+        }
+
+        $preview = ALTPOST_Content_Sync::preview_site( 50 );
+        $opts    = get_option( ALTPOST_OPTIONS_KEY, [] );
+        $msg     = sprintf(
+            /* translators: 1: occurrence count, 2: post count, 3: attachments sampled */
+            __( '%1$s occurrences in %2$s posts will be updated (sampled from %3$s images with alt text).', 'altpost' ),
+            number_format_i18n( (int) $preview['occurrences'] ),
+            number_format_i18n( (int) $preview['posts'] ),
+            number_format_i18n( (int) $preview['attachments'] )
+        );
+
+        wp_send_json_success(
+            [
+                'occurrences' => (int) $preview['occurrences'],
+                'posts'       => (int) $preview['posts'],
+                'attachments' => (int) $preview['attachments'],
+                'message'     => $msg,
+                'confirmed'   => ! empty( $opts['sync_content_confirmed'] ),
+            ]
+        );
+    }
+
+    /**
+     * Confirm content sync after dry-run preview (first enabled run gate).
+     */
+    public function ajax_content_sync_confirm() {
+        $this->verify();
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => 'forbidden' ] );
+        }
+
+        $opts = get_option( ALTPOST_OPTIONS_KEY, [] );
+        if ( ! is_array( $opts ) ) {
+            $opts = [];
+        }
+        if ( empty( $opts['sync_content_alt'] ) ) {
+            wp_send_json_error( [ 'message' => __( 'Enable the setting and save first.', 'altpost' ) ] );
+        }
+        $opts['sync_content_confirmed'] = 1;
+        update_option( ALTPOST_OPTIONS_KEY, $opts, false );
+        wp_send_json_success( [ 'confirmed' => true ] );
+    }
+
+    /**
+     * AJAX: build compliance CSV (UTF-8 BOM) for browser download.
+     */
+    public function ajax_compliance_csv() {
+        $this->verify();
+        if ( ! class_exists( 'ALTPOST_Report' ) ) {
+            wp_send_json_error( [ 'message' => 'unavailable' ] );
+        }
+
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify().
+        $from = isset( $_POST['from'] ) ? sanitize_text_field( wp_unslash( $_POST['from'] ) ) : '';
+        $to   = isset( $_POST['to'] ) ? sanitize_text_field( wp_unslash( $_POST['to'] ) ) : '';
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
+
+        $report = ALTPOST_Report::assemble( $from, $to, true );
+        $csv    = ALTPOST_Report::build_csv( $report );
+        ALTPOST_Report::log_generation( 'csv', get_current_user_id(), $from, $to );
+
+        $filename = 'altpost-compliance-' . gmdate( 'Y-m-d' ) . '.csv';
+
+        wp_send_json_success(
+            [
+                'filename' => $filename,
+                'csv'      => $csv,
+            ]
+        );
+    }
+
+    /**
+     * admin-post: print-optimized HTML for Print / Save as PDF.
+     */
+    public function handle_compliance_print() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_die( esc_html__( 'Forbidden', 'altpost' ), 403 );
+        }
+        check_admin_referer( 'altpost_compliance_print' );
+
+        if ( ! class_exists( 'ALTPOST_Report' ) ) {
+            wp_die( esc_html__( 'Report module unavailable.', 'altpost' ) );
+        }
+
+        $from     = isset( $_GET['from'] ) ? sanitize_text_field( wp_unslash( $_GET['from'] ) ) : '';
+        $to       = isset( $_GET['to'] ) ? sanitize_text_field( wp_unslash( $_GET['to'] ) ) : '';
+        $appendix = ! isset( $_GET['appendix'] ) || '0' !== sanitize_text_field( wp_unslash( $_GET['appendix'] ) );
+
+        $report = ALTPOST_Report::assemble( $from, $to, $appendix );
+        ALTPOST_Report::log_generation( 'pdf', get_current_user_id(), $from, $to );
+
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- full HTML document built with escaping inside renderer.
+        echo ALTPOST_Report::render_print_html( $report, $appendix );
+        exit;
+    }
+
+    public function register_dashboard_widget() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            return;
+        }
+        wp_add_dashboard_widget(
+            'altpost_health_widget',
+            __( 'AltPost Alt Text Health', 'altpost' ),
+            [ $this, 'render_dashboard_widget' ]
+        );
+    }
+
+    public function render_dashboard_widget() {
+        $health = class_exists( 'ALTPOST_Health' ) ? ALTPOST_Health::get_score( false ) : null;
+        $score  = is_array( $health ) ? (int) $health['score'] : null;
+        $issues = is_array( $health ) ? ALTPOST_Health::total_issue_count( $health ) : 0;
+        ?>
+        <p>
+            <?php if ( null === $score ) : ?>
+                <?php esc_html_e( 'No scan yet.', 'altpost' ); ?>
+            <?php else : ?>
+                <strong><?php echo esc_html( (string) $score ); ?>/100</strong>
+                &mdash;
+                <?php
+                printf(
+                    /* translators: %s: number of issues */
+                    esc_html__( '%s issue flags', 'altpost' ),
+                    esc_html( number_format_i18n( $issues ) )
+                );
+                ?>
+            <?php endif; ?>
+        </p>
+        <p>
+            <a class="button button-primary" href="<?php echo esc_url( admin_url( 'admin.php?page=altpost-dashboard' ) ); ?>">
+                <?php esc_html_e( 'Fix with AltPost', 'altpost' ); ?>
+            </a>
+        </p>
+        <?php
+    }
+
+    /**
+     * Alt Text Health Score panel (donut + issue links).
+     */
+    private function render_health_panel() {
+        if ( ! class_exists( 'ALTPOST_Health' ) ) {
+            return;
+        }
+        $health  = ALTPOST_Health::get_score( false );
+        $score   = (int) ( $health['score'] ?? 0 );
+        $labels  = ALTPOST_Health::issue_labels();
+        $dash    = 2 * M_PI * 42;
+        $offset  = $dash * ( 1 - ( $score / 100 ) );
+        $tone    = $score >= 80 ? 'good' : ( $score >= 50 ? 'warn' : 'bad' );
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only deep-link highlight.
+        $active_issue = isset( $_GET['altpost_health'] ) ? sanitize_key( wp_unslash( $_GET['altpost_health'] ) ) : '';
+        ?>
+        <div class="altpost-panel altpost-health" id="altpost-health-panel" data-score="<?php echo esc_attr( (string) $score ); ?>">
+            <div class="altpost-health-head">
+                <h2><?php esc_html_e( 'Alt Text Health', 'altpost' ); ?></h2>
+                <button type="button" class="button" id="altpost-health-refresh"><?php esc_html_e( 'Refresh scan', 'altpost' ); ?></button>
+            </div>
+            <div class="altpost-health-body">
+                <div class="altpost-health-donut" aria-hidden="true">
+                    <svg viewBox="0 0 100 100" width="120" height="120">
+                        <circle cx="50" cy="50" r="42" fill="none" stroke="#e2e4e7" stroke-width="10"></circle>
+                        <circle id="altpost-health-ring" class="altpost-health-ring tone-<?php echo esc_attr( $tone ); ?>"
+                            cx="50" cy="50" r="42" fill="none" stroke-width="10"
+                            stroke-dasharray="<?php echo esc_attr( (string) $dash ); ?>"
+                            stroke-dashoffset="<?php echo esc_attr( (string) $offset ); ?>"
+                            transform="rotate(-90 50 50)"></circle>
+                        <text id="altpost-health-score-text" x="50" y="54" text-anchor="middle" class="altpost-health-score-num"><?php echo esc_html( (string) $score ); ?></text>
+                    </svg>
+                    <div class="altpost-health-score-label"><?php esc_html_e( 'Site score', 'altpost' ); ?></div>
+                </div>
+                <ul class="altpost-health-issues" id="altpost-health-issues">
+                    <?php foreach ( $labels as $slug => $label ) :
+                        if ( 'untranslated' === $slug && ( ! class_exists( 'ALTPOST_Multilingual' ) || ! ALTPOST_Multilingual::is_active() ) ) {
+                            continue;
+                        }
+                        $count = (int) ( $health['issues'][ $slug ]['count'] ?? 0 );
+                        $url   = admin_url( 'admin.php?page=altpost-dashboard&altpost_health=' . rawurlencode( $slug ) );
+                        $sel   = ( $active_issue === $slug ) ? ' is-selected' : '';
+                        ?>
+                        <li>
+                            <a class="altpost-health-issue-link<?php echo esc_attr( $sel ); ?>" href="<?php echo esc_url( $url ); ?>" data-issue="<?php echo esc_attr( $slug ); ?>"<?php echo $active_issue === $slug ? ' aria-current="true"' : ''; ?>>
+                                <span class="count" data-issue-count="<?php echo esc_attr( $slug ); ?>"><?php echo esc_html( number_format_i18n( $count ) ); ?></span>
+                                <span class="lab"><?php echo esc_html( $label ); ?></span>
+                            </a>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+            <p class="altpost-health-filter-status" id="altpost-health-filter-status" aria-live="polite"></p>
+            <?php
+            $by_lang = isset( $health['by_language'] ) && is_array( $health['by_language'] ) ? $health['by_language'] : [];
+            if ( count( $by_lang ) > 1 ) :
+                $ml_names = class_exists( 'ALTPOST_Multilingual' ) ? ALTPOST_Multilingual::languages() : [];
+                ?>
+                <div class="altpost-health-lang" id="altpost-health-lang">
+                    <h3><?php esc_html_e( 'Per-language scores', 'altpost' ); ?></h3>
+                    <table class="widefat striped" style="max-width:480px;">
+                        <thead>
+                            <tr>
+                                <th><?php esc_html_e( 'Language', 'altpost' ); ?></th>
+                                <th><?php esc_html_e( 'Coverage', 'altpost' ); ?></th>
+                                <th><?php esc_html_e( 'Score', 'altpost' ); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ( $by_lang as $code => $row ) :
+                                $name = isset( $ml_names[ $code ]['name'] ) ? $ml_names[ $code ]['name'] : $code;
+                                ?>
+                                <tr>
+                                    <td><?php echo esc_html( $name . ' (' . $code . ')' ); ?></td>
+                                    <td><?php echo esc_html( (string) ( $row['coverage'] ?? 0 ) ); ?>%</td>
+                                    <td><?php echo esc_html( (string) ( $row['score'] ?? 0 ) ); ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+            <?php
+            if ( class_exists( 'ALTPOST_Multilingual' ) && ALTPOST_Multilingual::is_active() ) :
+                $incomplete = ALTPOST_Multilingual::get_incomplete_attachment_ids( 50 );
+                if ( ! empty( $incomplete ) ) :
+                    $resume_url = admin_url( 'admin.php?page=altpost-dashboard&altpost_health=ml_incomplete' );
+                    $ml_sel     = ( 'ml_incomplete' === $active_issue ) ? ' is-selected' : '';
+                    ?>
+                    <p class="description">
+                        <a class="altpost-health-issue-link<?php echo esc_attr( $ml_sel ); ?>" href="<?php echo esc_url( $resume_url ); ?>" data-issue="ml_incomplete"<?php echo 'ml_incomplete' === $active_issue ? ' aria-current="true"' : ''; ?>>
+                            <?php
+                            printf(
+                                /* translators: %d: count */
+                                esc_html__( 'Resume incomplete multilingual runs (%d images)', 'altpost' ),
+                                count( $incomplete )
+                            );
+                            ?>
+                        </a>
+                    </p>
+                <?php endif;
+            endif;
+            ?>
+            <?php if ( ! empty( $health['scanned_at'] ) ) : ?>
+                <p class="description" id="altpost-health-scanned">
+                    <?php
+                    printf(
+                        /* translators: %s: datetime */
+                        esc_html__( 'Last scan: %s (cached up to 12 hours)', 'altpost' ),
+                        esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $health['scanned_at'] ) )
+                    );
+                    ?>
+                </p>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+
+    /**
+     * Compliance Report admin screen (PDF / CSV export + history).
+     */
+    public function render_compliance() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            return;
+        }
+        ?>
+        <div class="wrap altpost-wrap">
+            <?php $this->render_brand_header( '<span class="altpost-badge altpost-badge-info">v' . esc_html( ALTPOST_VERSION ) . '</span>' ); ?>
+            <?php $this->render_nav( 'compliance' ); ?>
+            <?php $this->render_compliance_report_panel(); ?>
+            <?php $this->render_footer(); ?>
+        </div>
+        <?php
+    }
+
+    /**
+     * Compliance report export panel (controls, actions, history).
+     */
+    private function render_compliance_report_panel() {
+        if ( ! class_exists( 'ALTPOST_Report' ) ) {
+            return;
+        }
+        $history = ALTPOST_Report::get_history();
+        ?>
+        <div class="altpost-panel altpost-compliance" id="altpost-compliance-panel">
+            <h2><?php esc_html_e( 'Compliance Report', 'altpost' ); ?></h2>
+            <p class="description">
+                <?php esc_html_e( 'Export a dated record of image alt text coverage, open issues, and remediation history. Useful for accessibility documentation — not a legal certification.', 'altpost' ); ?>
+            </p>
+            <div class="altpost-compliance-controls">
+                <label>
+                    <?php esc_html_e( 'From', 'altpost' ); ?>
+                    <input type="date" id="altpost-report-from" value="" />
+                </label>
+                <label>
+                    <?php esc_html_e( 'To', 'altpost' ); ?>
+                    <input type="date" id="altpost-report-to" value="" />
+                </label>
+                <span class="description"><?php esc_html_e( 'Leave blank for all time.', 'altpost' ); ?></span>
+                <label class="altpost-compliance-appendix">
+                    <input type="checkbox" id="altpost-report-appendix" value="1" checked="checked" />
+                    <?php esc_html_e( 'Include per-image appendix in PDF (capped at 500 rows)', 'altpost' ); ?>
+                </label>
+            </div>
+            <p class="altpost-compliance-actions">
+                <button type="button" class="button button-primary" id="altpost-report-pdf">
+                    <?php esc_html_e( 'Print / Save as PDF', 'altpost' ); ?>
+                </button>
+                <button type="button" class="button" id="altpost-report-csv">
+                    <?php esc_html_e( 'Download CSV', 'altpost' ); ?>
+                </button>
+                <span class="altpost-compliance-status description" id="altpost-report-status" aria-live="polite"></span>
+            </p>
+            <?php if ( ! empty( $history ) ) : ?>
+                <div class="altpost-report-history">
+                    <h3><?php esc_html_e( 'Report history', 'altpost' ); ?></h3>
+                    <ul>
+                        <?php
+                        $shown = 0;
+                        foreach ( $history as $entry ) {
+                            if ( $shown >= 10 ) {
+                                break;
+                            }
+                            ++$shown;
+                            $user = ! empty( $entry['user_id'] ) ? get_userdata( (int) $entry['user_id'] ) : null;
+                            $who  = $user ? $user->display_name : __( 'Unknown', 'altpost' );
+                            $fmt  = strtoupper( (string) ( $entry['format'] ?? '' ) );
+                            $when = ! empty( $entry['date'] )
+                                ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $entry['date'] ) )
+                                : '';
+                            echo '<li>' . esc_html( sprintf( '%s — %s — %s', $when, $fmt, $who ) ) . '</li>';
+                        }
+                        ?>
+                    </ul>
+                </div>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+
+    /**
+     * Batch history admin screen.
+     */
+    public function render_batch_history() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            return;
+        }
+        $batches = class_exists( 'ALTPOST_History' ) ? ALTPOST_History::list_batches() : [];
+        ?>
+        <div class="wrap altpost-wrap">
+            <?php $this->render_brand_header( '<span class="altpost-badge altpost-badge-info">v' . esc_html( ALTPOST_VERSION ) . '</span>' ); ?>
+            <?php $this->render_nav( 'history' ); ?>
+
+            <div class="altpost-panel">
+                <h2><?php esc_html_e( 'Batch history', 'altpost' ); ?></h2>
+                <p class="description"><?php esc_html_e( 'The last 20 batch runs. Undo restores the previous alt text for every image in that run.', 'altpost' ); ?></p>
+
+                <table class="widefat striped altpost-history-table" id="altpost-history-table">
+                    <thead>
+                        <tr>
+                            <th><?php esc_html_e( 'Date', 'altpost' ); ?></th>
+                            <th><?php esc_html_e( 'Images', 'altpost' ); ?></th>
+                            <th><?php esc_html_e( 'Credits used', 'altpost' ); ?></th>
+                            <th><?php esc_html_e( 'Status', 'altpost' ); ?></th>
+                            <th><?php esc_html_e( 'Actions', 'altpost' ); ?></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if ( empty( $batches ) ) : ?>
+                            <tr><td colspan="5"><?php esc_html_e( 'No batch runs recorded yet.', 'altpost' ); ?></td></tr>
+                        <?php else : ?>
+                            <?php foreach ( $batches as $batch ) :
+                                $bid    = (string) ( $batch['batch_id'] ?? '' );
+                                $status = (string) ( $batch['status'] ?? '' );
+                                $when   = ! empty( $batch['started_at'] )
+                                    ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $batch['started_at'] )
+                                    : '—';
+                                ?>
+                                <tr data-batch-id="<?php echo esc_attr( $bid ); ?>">
+                                    <td><?php echo esc_html( $when ); ?></td>
+                                    <td><?php echo esc_html( number_format_i18n( (int) ( $batch['processed'] ?? 0 ) ) ); ?></td>
+                                    <td><?php echo esc_html( number_format_i18n( (int) ( $batch['credits'] ?? $batch['succeeded'] ?? 0 ) ) ); ?></td>
+                                    <td><span class="altpost-batch-status"><?php echo esc_html( $status ); ?></span></td>
+                                    <td>
+                                        <?php if ( 'reverted' !== $status && 'migrated' !== $status ) : ?>
+                                            <button type="button" class="button altpost-undo-batch" data-batch-id="<?php echo esc_attr( $bid ); ?>">
+                                                <?php esc_html_e( 'Undo entire batch', 'altpost' ); ?>
+                                            </button>
+                                            <span class="altpost-undo-status" aria-live="polite"></span>
+                                        <?php else : ?>
+                                            —
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php $this->render_footer(); ?>
+        </div>
+        <?php
     }
 
     public function ajax_run_batch() {
@@ -2080,7 +2893,8 @@ class ALTPOST_Admin {
     public function ajax_rollback_single() {
         $this->verify();
         // phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify().
-        $id = isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0;
+        $id   = isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0;
+        $lang = isset( $_POST['lang'] ) ? sanitize_text_field( wp_unslash( $_POST['lang'] ) ) : '';
         // phpcs:enable WordPress.Security.NonceVerification.Missing
         $this->verify_attachment( $id );
 
@@ -2090,24 +2904,27 @@ class ALTPOST_Admin {
             ] );
         }
 
-        $r  = ALTPOST_Runner::rollback( $id );
+        $r = ALTPOST_Runner::rollback( $id, $lang );
 
         if ( is_wp_error( $r ) ) {
             wp_send_json_error( [ 'message' => $r->get_error_message() ] );
         }
 
-        self::sync_stored_result( $id, 'rolled back', $r );
+        self::sync_stored_result( $id, 'rolled back', $r, $lang );
 
-        wp_send_json_success( [ 'id' => $id, 'alt' => $r ] );
+        wp_send_json_success( [ 'id' => $id, 'alt' => $r, 'lang' => $lang ] );
     }
 
     /**
      * Update the stored last-batch results row for an attachment so the
      * dashboard's stats refresh can't re-render stale alt text over the top
      * of a freshly updated row.
+     *
+     * @param string $lang Optional language code when multilingual rows are present.
      */
-    private static function sync_stored_result( $id, $status, $alt ) {
+    private static function sync_stored_result( $id, $status, $alt, $lang = '' ) {
         $id      = (int) $id;
+        $lang    = sanitize_text_field( (string) $lang );
         $results = get_option( ALTPOST_Runner::RESULTS_KEY, [] );
 
         if ( ! is_array( $results ) ) {
@@ -2116,24 +2933,36 @@ class ALTPOST_Admin {
 
         $found = false;
         foreach ( $results as $i => $row ) {
-            if ( isset( $row['id'] ) && (int) $row['id'] === $id ) {
-                $results[ $i ]['status'] = $status;
-                $results[ $i ]['alt']    = (string) $alt;
-                $results[ $i ]['thumb']  = wp_get_attachment_image( $id, 'thumbnail' );
-                unset( $results[ $i ]['msg'] );
-                $found = true;
-                break;
+            if ( ! isset( $row['id'] ) || (int) $row['id'] !== $id ) {
+                continue;
             }
+            $row_lang = isset( $row['lang'] ) ? (string) $row['lang'] : '';
+            if ( '' !== $lang && $row_lang !== $lang ) {
+                continue;
+            }
+            $results[ $i ]['status'] = $status;
+            $results[ $i ]['alt']    = (string) $alt;
+            $results[ $i ]['thumb']  = wp_get_attachment_image( $id, 'thumbnail' );
+            if ( '' !== $lang ) {
+                $results[ $i ]['lang'] = $lang;
+            }
+            unset( $results[ $i ]['msg'] );
+            $found = true;
+            break;
         }
 
         if ( ! $found ) {
             // Not in the last batch — prepend so the user still sees it.
-            array_unshift( $results, [
+            $row = [
                 'id'     => $id,
                 'status' => $status,
                 'alt'    => (string) $alt,
                 'thumb'  => wp_get_attachment_image( $id, 'thumbnail' ),
-            ] );
+            ];
+            if ( '' !== $lang ) {
+                $row['lang'] = $lang;
+            }
+            array_unshift( $results, $row );
         }
 
         update_option( ALTPOST_Runner::RESULTS_KEY, $results, false );
@@ -2142,20 +2971,57 @@ class ALTPOST_Admin {
     public function ajax_save_alt() {
         $this->verify();
         // phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify().
-        $id  = isset( $_POST['id'] )  ? absint( $_POST['id'] ) : 0;
+        $id   = isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0;
         $this->verify_attachment( $id );
-        $alt = isset( $_POST['alt'] ) ? sanitize_textarea_field( wp_unslash( $_POST['alt'] ) ) : '';
+        $alt  = isset( $_POST['alt'] ) ? sanitize_textarea_field( wp_unslash( $_POST['alt'] ) ) : '';
+        $lang = isset( $_POST['lang'] ) ? sanitize_text_field( wp_unslash( $_POST['lang'] ) ) : '';
         // phpcs:enable WordPress.Security.NonceVerification.Missing
 
-        $prev = get_post_meta( $id, '_wp_attachment_image_alt', true );
-        update_post_meta( $id, '_altpost_prev_alt', $prev );
-        update_post_meta( $id, '_wp_attachment_image_alt', $alt );
+        $ml_active = class_exists( 'ALTPOST_Multilingual' ) && ALTPOST_Multilingual::is_active();
+        if ( $ml_active && '' === $lang ) {
+            $lang = ALTPOST_Multilingual::default_language();
+        }
+
+        $prev = $ml_active
+            ? ALTPOST_Multilingual::get_alt( $id, $lang )
+            : (string) get_post_meta( $id, '_wp_attachment_image_alt', true );
+        $batch_id = '';
+        if ( class_exists( 'ALTPOST_History' ) ) {
+            $batch_id = ALTPOST_History::new_batch_id();
+            ALTPOST_History::upsert_batch_meta(
+                $batch_id,
+                [
+                    'status'     => 'completed',
+                    'processed'  => 1,
+                    'succeeded'  => 1,
+                    'credits'    => 0,
+                    'started_at' => time(),
+                    'ended_at'   => time(),
+                    'label'      => __( 'Manual edit', 'altpost' ),
+                ]
+            );
+            ALTPOST_History::record( $batch_id, $id, (string) $prev, $alt, '', $lang );
+        } elseif ( $ml_active ) {
+            update_post_meta( $id, ALTPOST_Multilingual::prev_meta_key( $lang ), $prev );
+        } else {
+            update_post_meta( $id, '_altpost_prev_alt', $prev );
+        }
+
+        if ( $ml_active ) {
+            ALTPOST_Multilingual::set_alt( $id, $lang, $alt );
+        } else {
+            update_post_meta( $id, '_wp_attachment_image_alt', $alt );
+        }
         clean_attachment_cache( $id );
         wp_cache_delete( $id, 'post_meta' );
 
-        self::sync_stored_result( $id, 'edited', $alt );
+        if ( class_exists( 'ALTPOST_Content_Sync' ) && ALTPOST_Content_Sync::is_enabled() ) {
+            ALTPOST_Content_Sync::sync_attachment( $id, $alt, $batch_id );
+        }
 
-        wp_send_json_success( [ 'id' => $id, 'alt' => $alt ] );
+        self::sync_stored_result( $id, 'edited', $alt, $lang );
+
+        wp_send_json_success( [ 'id' => $id, 'alt' => $alt, 'lang' => $lang ] );
     }
 
     public function ajax_activate_license() {
@@ -2231,12 +3097,14 @@ class ALTPOST_Admin {
         $current = [
             'alt'         => (string) get_post_meta( $id, '_wp_attachment_image_alt', true ),
             'title'       => $post ? (string) $post->post_title : '',
+            'caption'     => $post ? (string) $post->post_excerpt : '',
             'description' => $post ? (string) $post->post_content : '',
         ];
 
         $previous = [
             'alt'         => (string) get_post_meta( $id, '_altpost_prev_alt', true ),
             'title'       => (string) get_post_meta( $id, '_altpost_prev_title', true ),
+            'caption'     => (string) get_post_meta( $id, '_altpost_prev_caption', true ),
             'description' => (string) get_post_meta( $id, '_altpost_prev_description', true ),
         ];
 

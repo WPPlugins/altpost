@@ -44,6 +44,7 @@ $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '%\_transient
 $altpost_meta_keys = [
     '_altpost_prev_alt',
     '_altpost_prev_title',
+    '_altpost_prev_caption',
     '_altpost_prev_description',
     '_altpost_generated_at',
 ];
@@ -56,11 +57,24 @@ foreach ( $altpost_meta_keys as $altpost_meta_key ) {
     ) );
 }
 
+delete_option( 'altpost_batches' );
+delete_option( 'altpost_db_version' );
+delete_option( 'altpost_credits_cache' );
+delete_option( 'altpost_report_history' );
+
+// Drop history table.
+require_once dirname( __FILE__ ) . '/includes/class-altpost-history.php';
+if ( class_exists( 'ALTPOST_History' ) ) {
+	ALTPOST_History::drop_table();
+	ALTPOST_History::unschedule_prune();
+}
+
 // Clear scheduled events.
 wp_clear_scheduled_hook( 'altpost_daily_license_check' );
 wp_clear_scheduled_hook( 'altpost_bg_tick' );
 wp_clear_scheduled_hook( 'altpost_daily_scan' );
 wp_clear_scheduled_hook( 'altpost_broken_weekly_scan' );
+wp_clear_scheduled_hook( 'altpost_prune_history' );
 
 // Unschedule Action Scheduler jobs if available.
 if ( function_exists( 'as_unschedule_all_actions' ) ) {

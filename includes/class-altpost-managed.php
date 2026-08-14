@@ -128,7 +128,8 @@ class ALTPOST_Managed {
             'max_length' => (int) ( $args['max_length'] ?? 125 ),
             'context'    => (string) ( $args['context'] ?? '' ),
             'keywords'   => array_values( array_filter( (array) ( $args['keywords'] ?? [] ) ) ),
-            'want_full'  => ! empty( $args['want_full'] ),
+            'want_full'     => ! empty( $args['want_full'] ),
+            'want_filename' => ! empty( $args['want_filename'] ),
         ];
 
         $mock = self::maybe_mock_generate( $body );
@@ -164,19 +165,43 @@ class ALTPOST_Managed {
     public static function get_quota_info() {
         $cached = get_transient( self::QUOTA_TRANSIENT );
         if ( is_array( $cached ) ) {
-            return wp_parse_args( $cached, self::default_quota_info() );
+            return self::normalize_quota_info( wp_parse_args( $cached, self::default_quota_info() ) );
         }
 
         $plan  = ALTPOST_License::get_plan();
         $limit = ALTPOST_License::plan_credit_limit( $plan );
 
-        return [
+        return self::normalize_quota_info( [
             'credits_used'      => 0,
             'credits_remaining' => $limit,
             'credits_limit'     => $limit,
             'resets_at'         => '',
             'plan'              => $plan,
-        ];
+        ] );
+    }
+
+    /**
+     * Remap legacy Managed API limits (10) to the published free-tier schedule on read.
+     *
+     * @param array $info Quota row.
+     * @return array
+     */
+    public static function normalize_quota_info( array $info ) {
+        if ( ! class_exists( 'ALTPOST_License' ) || ALTPOST_License::has_paid_license() ) {
+            return $info;
+        }
+
+        $local = ALTPOST_License::free_tier_credit_limit();
+        $limit = (int) ( $info['credits_limit'] ?? 0 );
+        $used  = (int) ( $info['credits_used'] ?? 0 );
+
+        if ( $limit <= 0 || $limit < $local ) {
+            $info['credits_limit']     = $local;
+            $info['credits_remaining'] = max( 0, $local - $used );
+            $info['plan']              = 'free';
+        }
+
+        return $info;
     }
 
     /**
@@ -226,10 +251,14 @@ class ALTPOST_Managed {
      * ================================================================ */
 
     private static function default_quota_info() {
+        $limit = class_exists( 'ALTPOST_License' )
+            ? ALTPOST_License::free_tier_credit_limit()
+            : 60;
+
         return [
             'credits_used'      => 0,
-            'credits_remaining' => 10,
-            'credits_limit'     => 10,
+            'credits_remaining' => $limit,
+            'credits_limit'     => $limit,
             'resets_at'         => '',
             'plan'              => 'free',
         ];
@@ -243,7 +272,8 @@ class ALTPOST_Managed {
             'max_length'=> $args['max_length'] ?? 125,
             'context'   => $args['context'] ?? '',
             'keywords'  => $args['keywords'] ?? [],
-            'want_full' => ! empty( $args['want_full'] ),
+            'want_full'     => ! empty( $args['want_full'] ),
+            'want_filename' => ! empty( $args['want_filename'] ),
         ] ) );
         return 'altpost_vision_' . $hash;
     }
@@ -253,13 +283,19 @@ class ALTPOST_Managed {
             return;
         }
 
+        $limit = (int) $resp['credits_limit'];
+        $used  = (int) ( $resp['credits_used'] ?? 0 );
+        $plan  = isset( $resp['plan'] ) ? sanitize_text_field( $resp['plan'] ) : ALTPOST_License::get_plan();
+
         $info = [
-            'credits_used'      => (int) ( $resp['credits_used'] ?? 0 ),
-            'credits_remaining' => (int) ( $resp['credits_remaining'] ?? 0 ),
-            'credits_limit'     => (int) $resp['credits_limit'],
+            'credits_used'      => $used,
+            'credits_remaining' => max( 0, $limit - $used ),
+            'credits_limit'     => $limit,
             'resets_at'         => isset( $resp['resets_at'] ) ? (string) $resp['resets_at'] : '',
-            'plan'              => isset( $resp['plan'] ) ? sanitize_text_field( $resp['plan'] ) : ALTPOST_License::get_plan(),
+            'plan'              => $plan,
         ];
+
+        $info = self::normalize_quota_info( $info );
 
         set_transient( self::QUOTA_TRANSIENT, $info, DAY_IN_SECONDS );
         ALTPOST_License::sync_credits_cache( $info );
@@ -277,7 +313,7 @@ class ALTPOST_Managed {
         $headers = [
             'Content-Type'       => 'application/json',
             'X-AltPost-Version'  => ALTPOST_VERSION,
-            'X-Site-URL'         => home_url(),
+            'X-Site-URL'         => untrailingslashit( home_url() ),
         ];
         if ( '' !== $token ) {
             $headers['Authorization'] = 'Bearer ' . $token;
@@ -334,6 +370,7 @@ class ALTPOST_Managed {
                 'credits_remaining' => 0,
                 'credits_limit'     => (int) ( $json['credits_limit'] ?? ALTPOST_License::monthly_quota() ),
                 'resets_at'         => $data['resets_at'],
+                'plan'              => ALTPOST_License::has_paid_license() ? ALTPOST_License::get_plan() : 'free',
             ] );
         }
 
@@ -370,7 +407,7 @@ class ALTPOST_Managed {
         $body = [
             'email'              => $email,
             'name'               => sanitize_text_field( $name ),
-            'site_url'           => home_url(),
+            'site_url'           => untrailingslashit( home_url() ),
             'plugin_version'     => ALTPOST_VERSION,
             'consent_marketing'  => (bool) $consent,
         ];
@@ -382,7 +419,7 @@ class ALTPOST_Managed {
                 'headers' => [
                     'Content-Type'      => 'application/json',
                     'X-AltPost-Version' => ALTPOST_VERSION,
-                    'X-Site-URL'        => home_url(),
+                    'X-Site-URL'        => untrailingslashit( home_url() ),
                 ],
                 'body'    => wp_json_encode( $body ),
             ]
@@ -490,8 +527,8 @@ class ALTPOST_Managed {
             'valid'             => true,
             'plan'              => 'standard',
             'credits_used'      => 0,
-            'credits_remaining' => 1500,
-            'credits_limit'     => 1500,
+            'credits_remaining' => ALTPOST_License::QUOTAS['standard'],
+            'credits_limit'     => ALTPOST_License::QUOTAS['standard'],
             'resets_at'         => gmdate( 'Y-m-01\T00:00:00\Z', strtotime( 'first day of next month' ) ),
         ] );
         return true;
@@ -511,10 +548,10 @@ class ALTPOST_Managed {
         }
 
         if ( '' === $token ) {
-            return self::mock_generate_response( $body, 'free', 10 );
+            return self::mock_generate_response( $body, 'free', class_exists( 'ALTPOST_License' ) ? ALTPOST_License::free_tier_credit_limit() : 60 );
         }
 
-        return self::mock_generate_response( $body, 'standard', 1500 );
+        return self::mock_generate_response( $body, 'standard', ALTPOST_License::QUOTAS['standard'] );
     }
 
     private static function mock_generate_response( array $body, $plan, $limit ) {
@@ -563,6 +600,10 @@ class ALTPOST_Managed {
         if ( ! empty( $body['want_full'] ) ) {
             $out['title']       = __( 'Mock Image Title', 'altpost' );
             $out['description'] = __( 'Mock image description generated in sandbox mode.', 'altpost' );
+        }
+
+        if ( ! empty( $body['want_filename'] ) ) {
+            $out['filename'] = 'mock-navy-boat-shoes';
         }
 
         return $out;
