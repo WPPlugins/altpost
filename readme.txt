@@ -2,9 +2,9 @@
 Contributors: a63digital
 Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 7.5.7
+Stable tag: 7.5.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -58,9 +58,9 @@ Advanced features (context-aware SEO alt text, background processing, Image Mana
 
 == Screenshots ==
 
-1. Dashboard — batch runner, image stats, monthly quota, and live results feed
-2. Settings — AltPost Managed account, quality tier, and privacy disclosure
-3. Upgrade — free account summary with Free / Standard / Max pricing (AltPost Pro is a separate plugin)
+1. Dashboard — bulk alt text generation with batch runner and live results feed
+2. Settings — AI language support and output formatting
+3. Media library — regenerate alt text with AI from attachment details
 
 == External services ==
 
@@ -122,6 +122,10 @@ Yes, optionally. Enable **Sync Alt Into Post Content** in Settings (off by defau
 Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--dry-run`, `--force`), and `wp altpost rollback` (`--batch` or `--last`).
 
 == Changelog ==
+
+= 7.5.8 =
+* Compatibility: tested with WordPress 7.1; runtime requirement aligned to WordPress 6.2+
+* Changed: refreshed WordPress.org directory screenshots for the current free UI
 
 = 7.5.7 =
 * Fix: history prune SQL placeholder count (Plugin Check)
@@ -202,6 +206,9 @@ Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--d
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.5.8 =
+Tested with WordPress 7.1. Directory screenshots refreshed for the current free UI.
 
 = 7.0.6 =
 Initial WordPress.org release. Register your email during setup to unlock the free tier (10 images/month).

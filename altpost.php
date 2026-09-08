@@ -3,7 +3,7 @@
  * Plugin Name: AltPost – Free AI Alt Text, No API Keys
  * Plugin URI:  https://a63.ai/altpost
  * Description: Free AI alt text generator for WordPress. Bulk-generate SEO-ready alt text and rename generic filenames like image-1.jpg — no API keys needed. (WordPress.org free edition)
- * Version:     7.5.7
+ * Version:     7.5.8
  * Author:      A63 Digital Limited
  * Author URI:  https://a63digital.com/
  * License:     GPLv2 or later
@@ -11,7 +11,7 @@
  * Text Domain: altpost
  * Requires at least: 6.2
  * Requires PHP: 8.0
- * Tested up to: 7.0
+ * Tested up to: 7.1
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/includes/edition.php';
 require_once __DIR__ . '/includes/class-altpost-edition.php';
 
-define( 'ALTPOST_VERSION', '7.5.7' );
+define( 'ALTPOST_VERSION', '7.5.8' );
 define( 'ALTPOST_FILE', __FILE__ );
 define( 'ALTPOST_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ALTPOST_URL', plugin_dir_url( __FILE__ ) );
@@ -64,10 +64,10 @@ function altpost_env_ok() {
     }
 
     global $wp_version;
-    if ( version_compare( $wp_version, '6.0', '<' ) ) {
+    if ( version_compare( $wp_version, '6.2', '<' ) ) {
         add_action( 'admin_notices', function () {
             echo '<div class="notice notice-error"><p>';
-            esc_html_e( 'AltPost requires WordPress 6.0 or higher.', 'altpost' );
+            esc_html_e( 'AltPost requires WordPress 6.2 or higher.', 'altpost' );
             echo '</p></div>';
         } );
         $ok = false;

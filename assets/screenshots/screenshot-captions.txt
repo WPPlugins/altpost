@@ -1,3 +1,3 @@
-screenshot-1.png: Dashboard — batch runner, stats, and live results feed (free edition)
-screenshot-2.png: Settings — AltPost Managed account, quality tier, and privacy disclosure
-screenshot-3.png: Upgrade — free account summary and Free / Standard / Max pricing table
+﻿screenshot-1.png: Dashboard — bulk alt text generation with batch runner and live results feed
+screenshot-2.png: Settings — AI language support and output formatting
+screenshot-3.png: Media library — regenerate alt text with AI from attachment details
