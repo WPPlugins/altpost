@@ -4,13 +4,15 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.6.2
+Stable tag: 7.6.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 Free AI alt text generator for WordPress. Bulk-generate SEO-ready alt text and rename generic filenames like image-1.jpg — no API keys needed.
 
 == Description ==
+
+https://www.youtube.com/watch?v=8pUS9OqTwV8
 
 AltPost is an AI alt text generator for WordPress that creates SEO-friendly image alt text for new uploads and your existing media library. There is no API key to create and no OpenAI account to manage — AltPost Managed handles the AI for you.
 
@@ -123,6 +125,9 @@ Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--d
 
 == Changelog ==
 
+= 7.6.3 =
+* Fix: reset network retry budget after successful lock waits during batch start
+
 = 7.6.2 =
 * Fix: keep selected IDs through lock waits and safe network retries without rebuilding a started queue
 
@@ -224,6 +229,9 @@ Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--d
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.6.3 =
+Batch start retry budget no longer shared across successful lock waits.
 
 = 7.6.2 =
 Safer batch-start retries when the first request is locked or the response is lost.

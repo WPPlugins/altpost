@@ -844,7 +844,9 @@ jQuery(function ($) {
             var d = resp.data;
 
             // Lock means the queue was not accepted yet — keep fresh + ids.
+            // Still clear the network-retry budget: the server did respond.
             if (d.locked) {
+                stepRetries = 0;
                 setTimeout(step, 700);
                 return;
             }
