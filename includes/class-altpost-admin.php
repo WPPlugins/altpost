@@ -37,6 +37,7 @@ class ALTPOST_Admin {
         add_action( 'wp_ajax_altpost_register_free',   [ $this, 'ajax_register_free' ] );
         add_action( 'wp_ajax_altpost_health_refresh',  [ $this, 'ajax_health_refresh' ] );
         add_action( 'wp_ajax_altpost_enable_overwrite', [ $this, 'ajax_enable_overwrite' ] );
+        add_action( 'wp_ajax_altpost_clear_overwrite',  [ $this, 'ajax_clear_overwrite' ] );
         add_action( 'wp_ajax_altpost_undo_batch',      [ $this, 'ajax_undo_batch' ] );
         add_action( 'wp_ajax_altpost_content_sync_preview', [ $this, 'ajax_content_sync_preview' ] );
         add_action( 'wp_ajax_altpost_content_sync_confirm', [ $this, 'ajax_content_sync_confirm' ] );
@@ -2588,6 +2589,23 @@ class ALTPOST_Admin {
             'overwrite' => true,
             'oneshot'   => true,
             'message'   => __( 'Overwrite enabled for this batch only. Settings were not changed.', 'altpost' ),
+        ] );
+    }
+
+    /**
+     * Clear a pending batch-only overwrite oneshot (does not change Settings).
+     */
+    public function ajax_clear_overwrite() {
+        $this->verify();
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => __( 'You do not have permission to change settings.', 'altpost' ) ] );
+        }
+
+        ALTPOST_Runner::clear_batch_overwrite();
+
+        wp_send_json_success( [
+            'overwrite' => false,
+            'oneshot'   => false,
         ] );
     }
 

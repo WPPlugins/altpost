@@ -431,11 +431,18 @@ class ALTPOST_Content_Sync {
 				if ( false !== strpos( $tag, $class_needle ) ) {
 					$hit = true;
 				} else {
-					// Only match against src/srcset values — never alt/title/etc.
+					// Match image URL attributes only — never alt/title/etc.
+					// Supports quoted/unquoted values and common lazy-load attrs.
 					$src_blob = '';
-					if ( preg_match_all( '/\b(?:src|srcset)=(["\'])(.*?)\1/i', $tag, $sm, PREG_SET_ORDER ) ) {
+					if ( preg_match_all(
+						'/\b(?:src|srcset|data-src|data-srcset)\s*=\s*(?:(["\'])(.*?)\1|([^\s>]+))/i',
+						$tag,
+						$sm,
+						PREG_SET_ORDER
+					) ) {
 						foreach ( $sm as $srow ) {
-							$src_blob .= ' ' . $srow[2];
+							$val = ( isset( $srow[2] ) && '' !== $srow[2] ) ? $srow[2] : ( $srow[3] ?? '' );
+							$src_blob .= ' ' . $val;
 						}
 					}
 					foreach ( $urls as $url ) {

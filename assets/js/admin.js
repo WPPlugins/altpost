@@ -70,8 +70,15 @@ jQuery(function ($) {
         });
     }
 
-    function resetOneshotOverwriteFlag() {
+    function resetOneshotOverwriteFlag(opts) {
         ALTPOST.overwrite = !!ALTPOST.overwrite_setting;
+        // Optionally drop a leftover server oneshot (e.g. after a failed re-arm).
+        if (opts && opts.clearServer && !ALTPOST.overwrite_setting) {
+            $.post(ALTPOST.ajax, {
+                action: 'altpost_clear_overwrite',
+                nonce: ALTPOST.nonce
+            });
+        }
     }
 
     $(document).on('click', '#altpost-win-modal [data-close="1"]', function (e) {
@@ -971,7 +978,7 @@ jQuery(function ($) {
         }).done(function (resp) {
             if (!resp || !resp.success) {
                 running = false;
-                resetOneshotOverwriteFlag();
+                // Keep oneshot client flag so Start can re-arm and finish the same overwrite run.
                 var msg = (resp && resp.data && resp.data.message) ? resp.data.message : ALTPOST.i18n.failed;
                 setStatus($('#altpost-run-status'), msg, 'is-error');
                 updateQueueHint();
@@ -1017,7 +1024,7 @@ jQuery(function ($) {
 
             if (d.quota_reached) {
                 running = false;
-                resetOneshotOverwriteFlag();
+                // Keep oneshot client flag so Start can re-arm after credits return.
                 setStatus($('#altpost-run-status'), ALTPOST.i18n.quota_reached, 'is-error');
                 updateQueueHint();
                 loadQueue(1, true);
@@ -1053,7 +1060,7 @@ jQuery(function ($) {
             running = false;
             stepRetries = 0;
             pendingIds = null;
-            resetOneshotOverwriteFlag();
+            // Keep oneshot client flag so Start can re-arm after a transient failure.
             setStatus($('#altpost-run-status'), ALTPOST.i18n.failed, 'is-error');
             updateQueueHint();
         });
@@ -1114,7 +1121,9 @@ jQuery(function ($) {
             }).done(function (resp) {
                 if (!resp || !resp.success) {
                     running = false;
-                    resetOneshotOverwriteFlag();
+                    // Drop any leftover server oneshot from the health modal so it
+                    // cannot leak into a later missing-only run.
+                    resetOneshotOverwriteFlag({ clearServer: true });
                     var fail = (resp && resp.data && resp.data.message)
                         ? resp.data.message
                         : ((ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.');
@@ -1124,7 +1133,7 @@ jQuery(function ($) {
                 beginFreshRun();
             }).fail(function () {
                 running = false;
-                resetOneshotOverwriteFlag();
+                resetOneshotOverwriteFlag({ clearServer: true });
                 setStatus(
                     $('#altpost-run-status'),
                     (ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.',
