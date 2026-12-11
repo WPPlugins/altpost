@@ -304,6 +304,10 @@ class ALTPOST_Runner {
             if ( $id <= 0 || ! wp_attachment_is_image( $id ) ) {
                 continue;
             }
+            // Decorative images are intentional empty-alt; never queue them.
+            if ( class_exists( 'ALTPOST_Health' ) && ALTPOST_Health::is_decorative( $id ) ) {
+                continue;
+            }
             $clean[ $id ] = $id;
         }
         $clean = array_values( $clean );

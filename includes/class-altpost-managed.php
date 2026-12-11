@@ -173,6 +173,13 @@ class ALTPOST_Managed {
      */
     public static function get_quota_info() {
         $cached = get_transient( self::QUOTA_TRANSIENT );
+        if ( ! is_array( $cached ) ) {
+            // Persist across transient expiry / refresh so free-tier usage is not zeroed.
+            $opt = get_option( 'altpost_credits_cache', null );
+            if ( is_array( $opt ) ) {
+                $cached = $opt;
+            }
+        }
         if ( is_array( $cached ) ) {
             return self::normalize_quota_info( wp_parse_args( $cached, self::default_quota_info() ) );
         }

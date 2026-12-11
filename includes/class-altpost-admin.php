@@ -3386,8 +3386,13 @@ class ALTPOST_Admin {
             wp_send_json_error( [ 'message' => 'forbidden' ] );
         }
 
+        // Snapshot before clearing so free-tier (no bearer) cannot reset usage to 0.
+        $prev = get_transient( 'altpost_managed_quota' );
+        if ( ! is_array( $prev ) ) {
+            $prev = get_option( 'altpost_credits_cache', null );
+        }
+
         delete_transient( 'altpost_managed_quota' );
-        delete_option( 'altpost_credits_cache' );
 
         // Dry-run against Managed when a license is present; free tier uses site URL metering.
         $key = '';
@@ -3395,11 +3400,16 @@ class ALTPOST_Admin {
             $key = ALTPOST_Managed::bearer_token();
         }
         if ( '' !== $key ) {
+            delete_option( 'altpost_credits_cache' );
             ALTPOST_Managed::verify_license( $key );
+        } elseif ( is_array( $prev ) ) {
+            // Re-arm cache from last known Hub usage (updated on each vision response).
+            set_transient( 'altpost_managed_quota', $prev, DAY_IN_SECONDS );
+            ALTPOST_License::sync_credits_cache( $prev );
         }
 
-        $info = ALTPOST_Managed::get_quota_info();
-        $used = ALTPOST_License::monthly_usage();
+        $info  = ALTPOST_Managed::get_quota_info();
+        $used  = ALTPOST_License::monthly_usage();
         $limit = ALTPOST_License::monthly_quota();
 
         wp_send_json_success( [

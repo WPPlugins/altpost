@@ -120,7 +120,9 @@ class ALTPOST_Redirects {
             return;
         }
 
-        $req = sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) );
+        // Do not use sanitize_text_field here — it strips percent-encoded octets
+        // (e.g. %20 / UTF-8 filenames), which breaks matches against stored paths.
+        $req = wp_unslash( (string) $_SERVER['REQUEST_URI'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- normalized via path_of().
         // Cheap pre-filter — only proceed if this looks like an uploads URL.
         if ( false === strpos( $req, '/uploads/' ) && false === strpos( $req, '/wp-content/' ) ) {
             return;
@@ -132,9 +134,19 @@ class ALTPOST_Redirects {
         }
 
         $path = self::path_of( $req );
-
+        $rule = null;
         if ( isset( $rules[ $path ] ) ) {
-            $to = esc_url_raw( $rules[ $path ]['to'] );
+            $rule = $rules[ $path ];
+        } else {
+            // Back-compat: rules stored before path normalization kept percent-encoding.
+            $raw_path = self::path_of_raw( $req );
+            if ( $raw_path && $raw_path !== $path && isset( $rules[ $raw_path ] ) ) {
+                $rule = $rules[ $raw_path ];
+            }
+        }
+
+        if ( $rule ) {
+            $to = esc_url_raw( $rule['to'] );
             // Replacement targets are media URLs; allow same-host and known upload hosts.
             $tgt_host = wp_parse_url( $to, PHP_URL_HOST );
             if ( $tgt_host ) {
@@ -152,9 +164,24 @@ class ALTPOST_Redirects {
     }
 
     /**
-     * Normalise a URL to its path component.
+     * Normalise a URL to its path component (decoded, query stripped).
      */
     private static function path_of( $url ) {
+        $path = self::path_of_raw( $url );
+        if ( '' === $path ) {
+            return '';
+        }
+        // Decode so "/foo%20bar.jpg" and "/foo bar.jpg" share one key.
+        $decoded = rawurldecode( $path );
+        // Strip control characters that could appear after decode.
+        $decoded = preg_replace( '/[\x00-\x1F\x7F]/', '', $decoded );
+        return is_string( $decoded ) ? $decoded : $path;
+    }
+
+    /**
+     * Path component without decoding (for matching legacy stored rules).
+     */
+    private static function path_of_raw( $url ) {
         $url = (string) $url;
         if ( '' === $url ) {
             return '';

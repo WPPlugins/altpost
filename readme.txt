@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.7.1
+Stable tag: 7.7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -116,6 +116,14 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.7.2 =
+* Fix: free-tier Refresh credits no longer resets usage to zero
+* Fix: Start re-arms batch overwrite oneshot after pause/restart
+* Fix: decorative images dropped from selected ID queues server-side
+* Fix: content sync basename matching is path-token safe
+* Fix: image redirects keep percent-encoded REQUEST_URI paths
+* Fix: decorative toggle keeps row + modal buttons in sync
 
 = 7.7.1 =
 * Fix: batch overwrite one-shot is consumed into the current run only (no leak into later queues)
@@ -262,6 +270,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.7.2 =
+Fixes free-tier credit refresh, overwrite restart, decorative selection, content sync matching, and encoded redirects.
 
 = 7.7.1 =
 Reliability fixes for batch overwrite, decorative images, Site Health labels, and Health Score UI after batches.

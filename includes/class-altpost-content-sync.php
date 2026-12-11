@@ -438,7 +438,12 @@ class ALTPOST_Content_Sync {
 						}
 						$path = wp_parse_url( $url, PHP_URL_PATH );
 						$base = $path ? wp_basename( $path ) : '';
-						if ( $base && false !== strpos( $tag, $base ) ) {
+						// Basename must be a path/file token, not a substring of another filename
+						// (e.g. photo.jpg must not match photo.jpg.webp or my-photo.jpg).
+						if ( $base && preg_match(
+							'/(?:^|["\'=\/\s])' . preg_quote( $base, '/' ) . '(?:["\'?\s#]|$)/i',
+							$tag
+						) ) {
 							$hit = true;
 							break;
 						}

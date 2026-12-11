@@ -101,9 +101,18 @@ jQuery(function ($) {
             }
             var on = !!(resp.data && resp.data.decorative);
             var alt = (resp.data && typeof resp.data.alt === 'string') ? resp.data.alt : '';
-            $btn.attr('data-decorative', on ? '1' : '0').data('decorative', on ? '1' : '0');
-            $btn.text(on ? 'Unmark decorative' : ( $btn.closest('#altpost-summary-body').length ? 'Mark decorative' : 'Decorative' ));
+            // Keep every decorative control for this attachment in sync (row + modal).
+            $('.altpost-decorative').each(function () {
+                var $b = $(this);
+                if (parseInt($b.data('id'), 10) !== id) { return; }
+                $b.attr('data-decorative', on ? '1' : '0').data('decorative', on ? '1' : '0');
+                $b.text(on ? 'Unmark decorative' : ( $b.closest('#altpost-summary-body').length ? 'Mark decorative' : 'Decorative' ));
+            });
             $('tr[data-id="' + id + '"] .altpost-alt').text(alt);
+            if (on && selectedIds[id]) {
+                delete selectedIds[id];
+                updateQueueHint();
+            }
             if ($('#altpost-summary-modal').hasClass('is-open')) {
                 openSummaryModal(id);
             }
@@ -1067,26 +1076,42 @@ jQuery(function ($) {
             setStatus($('#altpost-run-status'), ALTPOST.i18n.select_images || 'Select at least one image to run.', 'is-error');
             return;
         }
-        running     = true;
-        paused      = false;
-        stopped     = false;
-        stepRetries = 0;
-        // Reset the visible progress bar and counter for the new run. The
-        // server also resets these when a fresh queue is built.
-        $('#altpost-bar').css('width', '0%');
-        $('#altpost-run-counter').text('0 / 0');
-        $('#altpost-run-breakdown').text('');
-        $('#altpost-run-log').empty();
-        // Mark this as a brand-new run so the first AJAX tick clears any
-        // stale queue server-side and rebuilds with the selected IDs.
-        freshRun = true;
-        pendingIds = selectedIdList();
-        batchScoreBefore = parseInt($('#altpost-health-panel').attr('data-score'), 10);
-        if (isNaN(batchScoreBefore)) {
-            batchScoreBefore = -1;
+
+        function beginFreshRun() {
+            running     = true;
+            paused      = false;
+            stopped     = false;
+            stepRetries = 0;
+            // Reset the visible progress bar and counter for the new run. The
+            // server also resets these when a fresh queue is built.
+            $('#altpost-bar').css('width', '0%');
+            $('#altpost-run-counter').text('0 / 0');
+            $('#altpost-run-breakdown').text('');
+            $('#altpost-run-log').empty();
+            // Mark this as a brand-new run so the first AJAX tick clears any
+            // stale queue server-side and rebuilds with the selected IDs.
+            freshRun = true;
+            pendingIds = selectedIdList();
+            batchScoreBefore = parseInt($('#altpost-health-panel').attr('data-score'), 10);
+            if (isNaN(batchScoreBefore)) {
+                batchScoreBefore = -1;
+            }
+            updateQueueHint();
+            step();
         }
-        updateQueueHint();
-        step();
+
+        // Start always opens a fresh batch, which consumes the server oneshot.
+        // Re-arm it when the client still expects overwrite from the modal.
+        if (ALTPOST.overwrite && !ALTPOST.overwrite_setting) {
+            $.post(ALTPOST.ajax, {
+                action: 'altpost_enable_overwrite',
+                nonce: ALTPOST.nonce
+            }).always(function () {
+                beginFreshRun();
+            });
+            return;
+        }
+        beginFreshRun();
     });
 
     $('#altpost-pause').on('click', function (e) {
