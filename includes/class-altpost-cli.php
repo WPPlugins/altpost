@@ -310,8 +310,14 @@ class ALTPOST_CLI {
 		global $wpdb;
 
 		$limit = max( 1, (int) $limit );
+		$not_decorative = "AND NOT EXISTS (
+				SELECT 1 FROM {$wpdb->postmeta} dm
+				 WHERE dm.post_id = p.ID
+				   AND dm.meta_key = '_altpost_decorative'
+				   AND dm.meta_value = '1'
+			)";
 		if ( $missing_only || ! $overwrite ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- decorative exclusion is a fixed SQL fragment.
 			$ids = $wpdb->get_col(
 				$wpdb->prepare(
 					"SELECT p.ID FROM {$wpdb->posts} p
@@ -321,6 +327,7 @@ class ALTPOST_CLI {
 					   AND p.post_status != %s
 					   AND p.post_mime_type LIKE %s
 					   AND ( pm.meta_value IS NULL OR TRIM( pm.meta_value ) = '' )
+					   {$not_decorative}
 					 ORDER BY p.ID DESC
 					 LIMIT %d",
 					'_wp_attachment_image_alt',
@@ -331,14 +338,15 @@ class ALTPOST_CLI {
 				)
 			);
 		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- decorative exclusion is a fixed SQL fragment.
 			$ids = $wpdb->get_col(
 				$wpdb->prepare(
-					"SELECT ID FROM {$wpdb->posts}
-					 WHERE post_type = %s
-					   AND post_status != %s
-					   AND post_mime_type LIKE %s
-					 ORDER BY ID DESC
+					"SELECT p.ID FROM {$wpdb->posts} p
+					 WHERE p.post_type = %s
+					   AND p.post_status != %s
+					   AND p.post_mime_type LIKE %s
+					   {$not_decorative}
+					 ORDER BY p.ID DESC
 					 LIMIT %d",
 					'attachment',
 					'trash',

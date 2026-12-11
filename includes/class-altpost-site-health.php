@@ -58,7 +58,7 @@ class ALTPOST_Site_Health {
             return $result;
         }
 
-        $score = ALTPOST_Health::get_score( false );
+        $score   = ALTPOST_Health::get_score( false );
         $missing = isset( $score['issues']['missing']['count'] ) ? (int) $score['issues']['missing']['count'] : 0;
         $scored  = isset( $score['scored'] ) ? (int) $score['scored'] : 0;
         $health  = isset( $score['score'] ) ? (int) $score['score'] : 100;
@@ -78,19 +78,38 @@ class ALTPOST_Site_Health {
             return $result;
         }
 
-        if ( $missing > 0 || $health < 80 ) {
-            $result['status'] = $missing > 10 || $health < 50 ? 'critical' : 'recommended';
+        // Missing alt text is the primary Site Health signal.
+        if ( $missing > 0 ) {
+            $result['status'] = $missing > 10 ? 'critical' : 'recommended';
             $result['label']  = sprintf(
                 /* translators: 1: missing count, 2: health score 0-100 */
                 __( '%1$d images missing alt text (Health Score %2$d/100)', 'altpost' ),
                 $missing,
                 $health
             );
-            $result['description'] = '<p>' . esc_html__( 'Missing or weak alt text hurts accessibility and image SEO. AltPost can generate descriptive alt text in bulk — no API keys required.', 'altpost' ) . '</p>';
+            $result['description'] = '<p>' . esc_html__( 'Missing alt text hurts accessibility and image SEO. AltPost can generate descriptive alt text in bulk — no API keys required.', 'altpost' ) . '</p>';
             $result['actions']     = $actions . sprintf(
                 '<p><a class="button button-primary" href="%s">%s</a></p>',
                 esc_url( add_query_arg( 'altpost_health', 'missing', $dash ) ),
                 esc_html__( 'Fix missing alt text with AltPost', 'altpost' )
+            );
+            $result['badge']['color'] = 'critical' === $result['status'] ? 'red' : 'orange';
+            return $result;
+        }
+
+        // Coverage is complete, but quality issues may still lower the score.
+        if ( $health < 80 ) {
+            $result['status'] = $health < 50 ? 'critical' : 'recommended';
+            $result['label']  = sprintf(
+                /* translators: %d: health score 0-100 */
+                __( 'Alt text coverage is complete, but Health Score is %d/100', 'altpost' ),
+                $health
+            );
+            $result['description'] = '<p>' . esc_html__( 'Every image has alt text, but some look weak (filename-like, too short, or duplicated). AltPost can improve them.', 'altpost' ) . '</p>';
+            $result['actions']     = $actions . sprintf(
+                '<p><a class="button button-primary" href="%s">%s</a></p>',
+                esc_url( $dash ),
+                esc_html__( 'Improve alt text quality with AltPost', 'altpost' )
             );
             $result['badge']['color'] = 'critical' === $result['status'] ? 'red' : 'orange';
             return $result;

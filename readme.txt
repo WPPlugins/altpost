@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.7.0
+Stable tag: 7.7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -116,6 +116,13 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.7.1 =
+* Fix: batch overwrite one-shot is consumed into the current run only (no leak into later queues)
+* Fix: decorative images are excluded from Batch Runner and WP-CLI queues
+* Fix: results table can unmark decorative; previous alt is restored on unmark
+* Fix: Site Health labels missing-alt vs quality-only score issues correctly
+* Fix: post-batch win moment refreshes Health Score ring, tone, and issue counts
 
 = 7.7.0 =
 * New: WordPress Site Health test for missing alt text coverage
@@ -255,6 +262,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.7.1 =
+Reliability fixes for batch overwrite, decorative images, Site Health labels, and Health Score UI after batches.
 
 = 7.7.0 =
 Site Health integration, safer renames with redirects, fresher re-runs, batch overwrite one-shot, and post-batch Health Score win moment.

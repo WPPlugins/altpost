@@ -111,12 +111,21 @@ class ALTPOST_Runner {
     private static function queue_where( $overwrite = false ) {
         global $wpdb;
 
+        // Always exclude decorative images (intentional empty alt).
+        $not_decorative = "AND NOT EXISTS (
+                    SELECT 1 FROM {$wpdb->postmeta} dm
+                     WHERE dm.post_id = p.ID
+                       AND dm.meta_key = '_altpost_decorative'
+                       AND dm.meta_value = '1'
+                )";
+
         if ( $overwrite ) {
             return [
-                'from'  => "FROM {$wpdb->posts}",
-                'where' => 'WHERE post_type = %s AND post_status != %s AND post_mime_type LIKE %s',
+                'from'  => "FROM {$wpdb->posts} p",
+                'where' => 'WHERE p.post_type = %s AND p.post_status != %s AND p.post_mime_type LIKE %s '
+                    . $not_decorative,
                 'args'  => [ 'attachment', 'trash', 'image/%' ],
-                'idcol' => 'ID',
+                'idcol' => 'p.ID',
             ];
         }
 
@@ -127,7 +136,8 @@ class ALTPOST_Runner {
             'where' => "WHERE p.post_type = %s
                    AND p.post_status != %s
                    AND p.post_mime_type LIKE %s
-                   AND ( pm.meta_value IS NULL OR TRIM( pm.meta_value ) = '' )",
+                   AND ( pm.meta_value IS NULL OR TRIM( pm.meta_value ) = '' )
+                   " . $not_decorative,
             'args'  => [ '_wp_attachment_image_alt', 'attachment', 'trash', 'image/%' ],
             'idcol' => 'p.ID',
         ];
@@ -358,8 +368,7 @@ class ALTPOST_Runner {
             return [ 'locked' => true ];
         }
 
-        $opts      = get_option( ALTPOST_OPTIONS_KEY, [] );
-        $overwrite = self::should_overwrite();
+        $opts = get_option( ALTPOST_OPTIONS_KEY, [] );
 
         // Resolve sort: explicit arg > saved option > default.
         $sort = (string) $sort;
@@ -382,6 +391,13 @@ class ALTPOST_Runner {
             // Wipe any stale state so the new sort really takes effect.
             delete_transient( self::PAUSE_KEY );
 
+            // Consume one-shot overwrite into THIS batch only so a cancelled
+            // enable (or abandoned run) cannot leak into later queues.
+            $settings_overwrite = ! empty( $opts['overwrite'] );
+            $oneshot            = (bool) get_transient( self::FORCE_OVERWRITE_KEY );
+            self::clear_batch_overwrite();
+            $overwrite = $settings_overwrite || $oneshot;
+
             if ( is_array( $ids ) ) {
                 $queue = self::sanitize_selected_ids( $ids );
             } else {
@@ -391,12 +407,13 @@ class ALTPOST_Runner {
             $batch_id = class_exists( 'ALTPOST_History' ) ? ALTPOST_History::begin_batch() : '';
 
             $totals = [
-                'total'      => count( $queue ),
-                'processed'  => 0,
-                'succeeded'  => 0,
-                'failed'     => 0,
-                'started_at' => time(),
-                'batch_id'   => $batch_id,
+                'total'             => count( $queue ),
+                'processed'         => 0,
+                'succeeded'         => 0,
+                'failed'            => 0,
+                'started_at'        => time(),
+                'batch_id'          => $batch_id,
+                'oneshot_overwrite' => $oneshot && ! $settings_overwrite,
             ];
             set_transient( self::QUEUE_KEY, $queue, 6 * HOUR_IN_SECONDS );
             update_option( self::TOTALS_KEY, $totals, false );
@@ -404,6 +421,8 @@ class ALTPOST_Runner {
             // Starting a new run also resets the visible results feed.
             update_option( self::RESULTS_KEY, [], false );
         }
+
+        $overwrite = self::should_overwrite();
 
         if ( ! is_array( $totals ) ) {
             $totals = [
@@ -504,7 +523,12 @@ class ALTPOST_Runner {
         // If the queue is empty, fire completion hook (clears builder caches).
         $done = empty( $queue );
         if ( $done ) {
+            // End of batch: drop oneshot so it cannot affect a later run.
             self::clear_batch_overwrite();
+            if ( is_array( $totals ) && ! empty( $totals['oneshot_overwrite'] ) ) {
+                $totals['oneshot_overwrite'] = false;
+                update_option( self::TOTALS_KEY, $totals, false );
+            }
             if ( class_exists( 'ALTPOST_History' ) ) {
                 $bid = isset( $totals['batch_id'] ) ? (string) $totals['batch_id'] : ALTPOST_History::current_batch_id();
                 ALTPOST_History::finish_batch( $bid, $totals );
@@ -513,6 +537,10 @@ class ALTPOST_Runner {
                 ALTPOST_Health::clear_cache();
             }
             do_action( 'altpost_batch_complete' );
+        } elseif ( ! empty( $totals['quota_reached'] ) ) {
+            // Keep oneshot_overwrite on totals so a resumed same-batch continues
+            // correctly; the pending transient was already consumed at start.
+            self::clear_batch_overwrite();
         }
 
         return [
@@ -735,20 +763,28 @@ class ALTPOST_Runner {
 
     /**
      * Whether this tick/batch should overwrite existing alts.
+     *
+     * Order: Settings → active batch oneshot flag → pending enable transient
+     * (consumed into the next fresh run_batch only).
      */
     public static function should_overwrite() {
         $opts = get_option( ALTPOST_OPTIONS_KEY, [] );
         if ( ! empty( $opts['overwrite'] ) ) {
             return true;
         }
+        $totals = get_option( self::TOTALS_KEY, null );
+        if ( is_array( $totals ) && ! empty( $totals['oneshot_overwrite'] ) ) {
+            return true;
+        }
         return (bool) get_transient( self::FORCE_OVERWRITE_KEY );
     }
 
     /**
-     * Enable overwrite for the next hour of batch work (one-shot, not Settings).
+     * Arm overwrite for the next fresh batch only (not Settings).
+     * Consumed when run_batch(fresh) starts.
      */
     public static function enable_batch_overwrite( $ttl = null ) {
-        $ttl = null === $ttl ? HOUR_IN_SECONDS : (int) $ttl;
+        $ttl = null === $ttl ? 15 * MINUTE_IN_SECONDS : (int) $ttl;
         set_transient( self::FORCE_OVERWRITE_KEY, 1, max( 60, $ttl ) );
     }
 

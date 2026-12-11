@@ -552,6 +552,7 @@ class ALTPOST_Admin {
             'plan_label' => ALTPOST_License::plan_label(),
             'is_org'     => ALTPOST_Edition::is_org(),
             'overwrite'  => ! empty( $opts_for_js['overwrite'] ),
+            'overwrite_setting' => ! empty( $opts_for_js['overwrite'] ),
             'ignore_filename_alt' => ! empty( $opts_for_js['ignore_filename_alt'] ),
             'settings_url' => admin_url( 'admin.php?page=altpost-settings' ),
             'quota'      => [
@@ -3072,9 +3073,24 @@ class ALTPOST_Admin {
         if ( ! current_user_can( 'manage_options' ) ) {
             wp_send_json_error( 'forbidden' );
         }
+        $results = get_option( ALTPOST_Runner::RESULTS_KEY, [] );
+        if ( is_array( $results ) && class_exists( 'ALTPOST_Health' ) ) {
+            foreach ( $results as &$row ) {
+                if ( ! is_array( $row ) || empty( $row['id'] ) ) {
+                    continue;
+                }
+                $deco = ALTPOST_Health::is_decorative( (int) $row['id'] );
+                $row['decorative'] = $deco;
+                if ( $deco ) {
+                    $row['alt'] = '';
+                }
+            }
+            unset( $row );
+        }
+
         wp_send_json_success( [
             'stats'   => ALTPOST_Stats::get_stats(),
-            'results' => get_option( ALTPOST_Runner::RESULTS_KEY, [] ),
+            'results' => is_array( $results ) ? $results : [],
             'totals'  => get_option( ALTPOST_Runner::TOTALS_KEY, null ),
         ] );
     }
@@ -3424,6 +3440,7 @@ class ALTPOST_Admin {
             'after'       => $after,
             'delta'       => $delta,
             'missing'     => (int) ( $score['issues']['missing']['count'] ?? 0 ),
+            'health'      => $score,
             'show_review' => $show_review,
             'message'     => $delta > 0
                 ? sprintf(

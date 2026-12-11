@@ -253,11 +253,20 @@ class ALTPOST_Health {
 			return false;
 		}
 		if ( $decorative ) {
+			$current = (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
+			if ( '' !== trim( $current ) ) {
+				update_post_meta( $attachment_id, '_altpost_decorative_prev_alt', $current );
+			}
 			update_post_meta( $attachment_id, '_altpost_decorative', 1 );
-			// Decorative images should have empty alt.
+			// Decorative images should have empty alt (WCAG).
 			update_post_meta( $attachment_id, '_wp_attachment_image_alt', '' );
 		} else {
 			delete_post_meta( $attachment_id, '_altpost_decorative' );
+			$prev = (string) get_post_meta( $attachment_id, '_altpost_decorative_prev_alt', true );
+			if ( '' !== $prev ) {
+				update_post_meta( $attachment_id, '_wp_attachment_image_alt', $prev );
+				delete_post_meta( $attachment_id, '_altpost_decorative_prev_alt' );
+			}
 		}
 		self::clear_cache();
 		return true;

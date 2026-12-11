@@ -48,6 +48,7 @@ $altpost_meta_keys = [
     '_altpost_prev_description',
     '_altpost_generated_at',
     '_altpost_decorative',
+    '_altpost_decorative_prev_alt',
     '_altpost_prev_filename',
     '_altpost_renamed_file',
     '_altpost_renamed_at',
