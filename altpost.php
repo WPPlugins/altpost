@@ -3,7 +3,7 @@
  * Plugin Name: AltPost – Free AI Alt Text, No API Keys
  * Plugin URI:  https://a63.ai/altpost
  * Description: Fix missing image alt text in bulk — AI vision, no API keys, free tier included. (WordPress.org free edition)
- * Version:     7.6.7
+ * Version:     7.6.8
  * Author:      A63 Digital Limited
  * Author URI:  https://a63digital.com/
  * License:     GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/includes/edition.php';
 require_once __DIR__ . '/includes/class-altpost-edition.php';
 
-define( 'ALTPOST_VERSION', '7.6.7' );
+define( 'ALTPOST_VERSION', '7.6.8' );
 define( 'ALTPOST_FILE', __FILE__ );
 define( 'ALTPOST_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ALTPOST_URL', plugin_dir_url( __FILE__ ) );
@@ -314,23 +314,32 @@ function altpost_maybe_upgrade() {
 /**
  * Ensure activation timestamp and success counter exist.
  *
- * Also repairs a sticky zero left by 7.6.5 activation seeding, by recounting
- * from `_altpost_generated_at` whenever the stored count is unset or 0.
+ * Sticky zeros from 7.6.5 are repaired once (flagged via altpost_success_count_repaired).
+ * After the COUNT query, the option is re-read so a concurrent increment is not overwritten.
  */
 function altpost_ensure_review_tracking() {
     if ( ! get_option( 'altpost_activated_at' ) ) {
         update_option( 'altpost_activated_at', time(), false );
     }
 
-    $raw = get_option( 'altpost_success_count', '' );
-    if ( '' === $raw || 0 === (int) $raw ) {
-        global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- backfill/repair for review nudge.
-        $n = (int) $wpdb->get_var(
-            "SELECT COUNT(DISTINCT post_id) FROM {$wpdb->postmeta} WHERE meta_key = '_altpost_generated_at'"
-        );
-        update_option( 'altpost_success_count', max( (int) $raw, $n ), false );
+    $raw           = get_option( 'altpost_success_count', '' );
+    $needs_init    = ( '' === $raw );
+    $needs_repair  = ( ! $needs_init && 0 === (int) $raw && ! get_option( 'altpost_success_count_repaired' ) );
+
+    if ( ! $needs_init && ! $needs_repair ) {
+        return;
     }
+
+    global $wpdb;
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-shot backfill/repair for review nudge.
+    $n = (int) $wpdb->get_var(
+        "SELECT COUNT(DISTINCT post_id) FROM {$wpdb->postmeta} WHERE meta_key = '_altpost_generated_at'"
+    );
+
+    // Re-read after the slow query so concurrent increments are kept.
+    $current = get_option( 'altpost_success_count', '' );
+    update_option( 'altpost_success_count', max( (int) $current, $n ), false );
+    update_option( 'altpost_success_count_repaired', 1, false );
 }
 
 /**
@@ -340,8 +349,9 @@ function altpost_record_successful_generation() {
     $raw = get_option( 'altpost_success_count', '' );
     if ( '' === $raw ) {
         altpost_ensure_review_tracking();
-        $raw = get_option( 'altpost_success_count', 0 );
         // Current generation meta is already written; counter includes it after backfill.
+        // Mark repaired so we do not recount on the next admin load.
+        update_option( 'altpost_success_count_repaired', 1, false );
         return;
     }
     update_option( 'altpost_success_count', (int) $raw + 1, false );

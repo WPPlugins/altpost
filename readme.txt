@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.6.7
+Stable tag: 7.6.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -114,6 +114,10 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.6.8 =
+* Fix: Plugins list row actions stay on one line; add Check for updates
+* Fix: one-shot review success-count repair (no per-load COUNT; avoid clobbering concurrent increments)
 
 = 7.6.7 =
 * Fix: repair sticky zero review success counts so prior generation history is counted after upgrading from 7.6.5
@@ -231,6 +235,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.6.8 =
+Plugins row formatting fix, Check for updates link, and safer review-count repair.
 
 = 7.6.7 =
 Repairs review-nudge success counting for sites that activated 7.6.5.

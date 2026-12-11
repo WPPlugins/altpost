@@ -63,6 +63,7 @@ delete_option( 'altpost_credits_cache' );
 delete_option( 'altpost_report_history' );
 delete_option( 'altpost_activated_at' );
 delete_option( 'altpost_success_count' );
+delete_option( 'altpost_success_count_repaired' );
 
 // Review-nudge user meta.
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- uninstall cleanup.

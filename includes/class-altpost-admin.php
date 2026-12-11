@@ -72,18 +72,23 @@ class ALTPOST_Admin {
             add_action( 'wp_ajax_altpost_broken_bulk',  [ $this, 'ajax_broken_bulk'  ] );
         }
 
-        // "Settings" link on the plugins list row.
+        // "Settings" / upgrade / check-for-updates links on the Plugins list row.
         add_filter( 'plugin_action_links_' . plugin_basename( ALTPOST_FILE ), [ $this, 'plugin_action_links' ] );
+        add_action( 'admin_init', [ $this, 'maybe_force_update_check' ] );
+        add_action( 'admin_notices', [ $this, 'maybe_show_update_check_notice' ] );
 
         // Enqueue small script on media library screens for the Regenerate button.
         add_action( 'admin_enqueue_scripts', [ $this, 'media_assets' ] );
 
         // Sidebar menu icon styles (must load on all admin screens, not only AltPost pages).
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_admin_menu_icon_styles' ] );
+        add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_plugins_row_styles' ] );
     }
 
     /**
-     * Add Settings / Upgrade links on the Plugins list page.
+     * Add Settings / Upgrade / Check for updates links on the Plugins list page.
+     *
+     * Keep markup inline-only (no nested <strong>/<div>) so row actions stay on one line.
      *
      * @param array $links Existing action links.
      * @return array
@@ -98,13 +103,106 @@ class ALTPOST_Admin {
         if ( $show_upgrade ) {
             if ( ALTPOST_Edition::is_org() ) {
                 $upgrade_url = ALTPOST_Edition::pro_url( 'plugins_list' );
-                $extra[]     = '<a href="' . esc_url( $upgrade_url ) . '" target="_blank" rel="noopener"><strong>' . esc_html__( 'Upgrade to Pro', 'altpost' ) . '</strong></a>';
+                $extra[]     = '<a class="altpost-plugins-upgrade" href="' . esc_url( $upgrade_url ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Upgrade to Pro', 'altpost' ) . '</a>';
             } else {
-                $extra[] = '<a href="' . esc_url( ALTPOST_Edition::pricing_admin_url() ) . '"><strong>' . esc_html__( 'Upgrade to Pro', 'altpost' ) . '</strong></a>';
+                $extra[] = '<a class="altpost-plugins-upgrade" href="' . esc_url( ALTPOST_Edition::pricing_admin_url() ) . '">' . esc_html__( 'Upgrade to Pro', 'altpost' ) . '</a>';
             }
         }
 
+        if ( current_user_can( 'update_plugins' ) ) {
+            $check_url = wp_nonce_url(
+                add_query_arg( 'altpost_force_update_check', '1', self_admin_url( 'plugins.php' ) ),
+                'altpost_force_update_check'
+            );
+            $extra[] = '<a href="' . esc_url( $check_url ) . '">' . esc_html__( 'Check for updates', 'altpost' ) . '</a>';
+        }
+
         return array_merge( $extra, $links );
+    }
+
+    /**
+     * Force a fresh wordpress.org update check for plugins, then return to Plugins.
+     */
+    public function maybe_force_update_check() {
+        if ( empty( $_GET['altpost_force_update_check'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- checked below.
+            return;
+        }
+        if ( ! current_user_can( 'update_plugins' ) ) {
+            return;
+        }
+        check_admin_referer( 'altpost_force_update_check' );
+
+        delete_site_transient( 'update_plugins' );
+        if ( function_exists( 'wp_clean_plugins_cache' ) ) {
+            wp_clean_plugins_cache( true );
+        }
+        wp_update_plugins();
+
+        $redirect = add_query_arg(
+            [
+                'altpost_update_checked' => '1',
+                'plugin_status'          => 'all',
+            ],
+            self_admin_url( 'plugins.php' )
+        );
+        // Drop our force flag from the URL.
+        $redirect = remove_query_arg( [ 'altpost_force_update_check', '_wpnonce' ], $redirect );
+
+        wp_safe_redirect( $redirect );
+        exit;
+    }
+
+    /**
+     * Brief confirmation after a manual update check from the Plugins row.
+     */
+    public function maybe_show_update_check_notice() {
+        if ( empty( $_GET['altpost_update_checked'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only flag.
+            return;
+        }
+        if ( ! current_user_can( 'update_plugins' ) ) {
+            return;
+        }
+
+        $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+        if ( ! $screen || 'plugins' !== $screen->id ) {
+            return;
+        }
+
+        $basename = plugin_basename( ALTPOST_FILE );
+        $updates  = get_site_transient( 'update_plugins' );
+        $has_update = is_object( $updates ) && ! empty( $updates->response[ $basename ] );
+
+        echo '<div class="notice notice-success is-dismissible"><p>';
+        if ( $has_update ) {
+            $new = isset( $updates->response[ $basename ]->new_version )
+                ? (string) $updates->response[ $basename ]->new_version
+                : '';
+            printf(
+                /* translators: %s: new version number */
+                esc_html__( 'AltPost update check complete — version %s is available.', 'altpost' ),
+                esc_html( $new ? $new : __( 'a newer release', 'altpost' ) )
+            );
+        } else {
+            esc_html_e( 'AltPost update check complete — you are on the latest version available from WordPress.org.', 'altpost' );
+        }
+        echo '</p></div>';
+    }
+
+    /**
+     * Keep AltPost plugin row actions on one line on plugins.php.
+     */
+    public function enqueue_plugins_row_styles( $hook_suffix ) {
+        if ( 'plugins.php' !== $hook_suffix ) {
+            return;
+        }
+
+        $css = 'tr[data-slug="altpost"] .row-actions{white-space:nowrap;}'
+            . 'tr[data-slug="altpost"] .row-actions a{display:inline;}'
+            . 'tr[data-slug="altpost"] .row-actions .altpost-plugins-upgrade{font-weight:600;}';
+
+        wp_register_style( 'altpost-plugins-row', false, [], ALTPOST_VERSION );
+        wp_enqueue_style( 'altpost-plugins-row' );
+        wp_add_inline_style( 'altpost-plugins-row', $css );
     }
 
     /**
