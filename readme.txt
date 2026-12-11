@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.7.4
+Stable tag: 7.7.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -116,6 +116,10 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.7.5 =
+* Fix: overwrite oneshot is scoped to the armed selection (no silent overwrite on later queues)
+* Fix: failed overwrite re-arm awaits server clear before unlocking Start
 
 = 7.7.4 =
 * Fix: failed overwrite re-arm clears leftover server oneshot (no leak into later runs)
@@ -281,6 +285,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.7.5 =
+Selection-scoped overwrite oneshot and awaited server clear on failed Start re-arm.
 
 = 7.7.4 =
 Clearer overwrite oneshot lifecycle on failed Start re-arm, plus broader lazy-load URL matching in content sync.
