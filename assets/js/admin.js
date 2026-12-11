@@ -11,6 +11,7 @@ jQuery(function ($) {
     var freshRun = false; // true until the first non-locked successful tick
     var pendingIds = null; // selected IDs for start/retry until the queue is accepted
     var selectedIds = {}; // { id: true } across pages
+    var runCompletedIds = {}; // succeeded IDs in the current run (quota resume drops these)
     var queuePage = 1;
     var queueMeta = { total: 0, pages: 1, credits_remaining: -1, default_select_count: 0 };
     var queueSeeded = false; // auto-select defaults only once per refresh
@@ -785,16 +786,16 @@ jQuery(function ($) {
         opts = opts || {};
         if (!issue || !$('#altpost-queue-body').length) { return; }
         selectHealthIssue(issue);
-        if (issueNeedsOverwrite(issue) && !ALTPOST.overwrite) {
-            openOverwriteModal(issue);
-            return;
-        }
-        // Switching health filters after arming requires a fresh confirmation
-        // (skip while the modal continue is still awaiting its first queue bind).
+        // Drop a prior oneshot before the modal check so switching between
+        // overwrite-required filters re-prompts instead of loading without overwrite.
         if (oneshotArmed && !ALTPOST.overwrite_setting && !oneshotAwaitingQueue) {
             if (!issueNeedsOverwrite(issue) || (ALTPOST.health_issue && ALTPOST.health_issue !== issue)) {
                 resetOneshotOverwriteFlag({ clearServer: true });
             }
+        }
+        if (issueNeedsOverwrite(issue) && !ALTPOST.overwrite) {
+            openOverwriteModal(issue);
+            return;
         }
         ALTPOST.health_issue = issue;
         setHealthFilterStatus(healthFilterMessage('loading'), false, true);
@@ -1098,7 +1099,15 @@ jQuery(function ($) {
             // and push a short log line per item under the Run Now button.
             if (d.tick_results && d.tick_results.length) {
                 prependResults(d.tick_results);
-                d.tick_results.forEach(pushRunLog);
+                d.tick_results.forEach(function (r) {
+                    pushRunLog(r);
+                    var id = parseInt(r.id, 10);
+                    if (!id) { return; }
+                    var st = r.status || '';
+                    if (st && st !== 'failed' && st !== 'incomplete' && !r.quota_hit && r.code !== 'quota_exceeded') {
+                        runCompletedIds[id] = true;
+                    }
+                });
             }
 
             // Drive the bar from this run's progress, not the library-wide %.
@@ -1110,8 +1119,21 @@ jQuery(function ($) {
 
             if (d.quota_reached) {
                 running = false;
-                // Keep oneshot + the current selection so Start can re-arm for the
-                // same IDs after credits return (do not reseed/rebind scope).
+                // Drop images already completed this run so Start resumes only
+                // the remaining selection (and oneshot scope stays aligned).
+                Object.keys(runCompletedIds).forEach(function (id) {
+                    id = parseInt(id, 10);
+                    if (!id) { return; }
+                    delete selectedIds[id];
+                    $('#altpost-queue-body .altpost-queue-check[value="' + id + '"]').prop('checked', false);
+                });
+                if (oneshotArmed && !ALTPOST.overwrite_setting) {
+                    if (selectedCount() < 1) {
+                        resetOneshotOverwriteFlag({ clearServer: true });
+                    } else {
+                        bindOneshotOverwriteScope();
+                    }
+                }
                 setStatus($('#altpost-run-status'), ALTPOST.i18n.quota_reached, 'is-error');
                 updateQueueHint();
                 loadQueue(1, false);
@@ -1178,6 +1200,7 @@ jQuery(function ($) {
             paused      = false;
             stopped     = false;
             stepRetries = 0;
+            runCompletedIds = {};
             // Reset the visible progress bar and counter for the new run. The
             // server also resets these when a fresh queue is built.
             $('#altpost-bar').css('width', '0%');
