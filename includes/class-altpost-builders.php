@@ -230,6 +230,9 @@ class ALTPOST_Builders {
         if ( $text && ! is_wp_error( $text ) ) {
             update_post_meta( $attachment_id, '_wp_attachment_image_alt', $text );
             update_post_meta( $attachment_id, '_altpost_generated_at', time() );
+            if ( function_exists( 'altpost_record_successful_generation' ) ) {
+                altpost_record_successful_generation();
+            }
             clean_attachment_cache( $attachment_id );
             wp_cache_delete( $attachment_id, 'post_meta' );
             if ( class_exists( 'ALTPOST_Content_Sync' ) && ALTPOST_Content_Sync::is_enabled() ) {

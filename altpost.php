@@ -3,7 +3,7 @@
  * Plugin Name: AltPost – Free AI Alt Text, No API Keys
  * Plugin URI:  https://a63.ai/altpost
  * Description: Fix missing image alt text in bulk — AI vision, no API keys, free tier included. (WordPress.org free edition)
- * Version:     7.6.4
+ * Version:     7.6.5
  * Author:      A63 Digital Limited
  * Author URI:  https://a63digital.com/
  * License:     GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/includes/edition.php';
 require_once __DIR__ . '/includes/class-altpost-edition.php';
 
-define( 'ALTPOST_VERSION', '7.6.4' );
+define( 'ALTPOST_VERSION', '7.6.5' );
 define( 'ALTPOST_FILE', __FILE__ );
 define( 'ALTPOST_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ALTPOST_URL', plugin_dir_url( __FILE__ ) );
@@ -305,7 +305,43 @@ function altpost_maybe_upgrade() {
     delete_transient( 'altpost_managed_quota' );
     delete_option( 'altpost_credits_cache' );
 
+    // 7.6.5+: review-nudge tracking (activation time + successful generation count).
+    altpost_ensure_review_tracking();
+
     update_option( 'altpost_db_version', ALTPOST_VERSION, false );
+}
+
+/**
+ * Ensure activation timestamp and success counter exist (backfill once).
+ */
+function altpost_ensure_review_tracking() {
+    if ( ! get_option( 'altpost_activated_at' ) ) {
+        update_option( 'altpost_activated_at', time(), false );
+    }
+
+    // Empty string default distinguishes "unset" from a real zero count.
+    if ( '' === get_option( 'altpost_success_count', '' ) ) {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-shot backfill for review nudge.
+        $n = (int) $wpdb->get_var(
+            "SELECT COUNT(DISTINCT post_id) FROM {$wpdb->postmeta} WHERE meta_key = '_altpost_generated_at'"
+        );
+        update_option( 'altpost_success_count', $n, false );
+    }
+}
+
+/**
+ * Increment successful alt-generation counter (review nudge gate).
+ */
+function altpost_record_successful_generation() {
+    $raw = get_option( 'altpost_success_count', '' );
+    if ( '' === $raw ) {
+        altpost_ensure_review_tracking();
+        $raw = get_option( 'altpost_success_count', 0 );
+        // Current generation meta is already written; counter includes it after backfill.
+        return;
+    }
+    update_option( 'altpost_success_count', (int) $raw + 1, false );
 }
 
 /**
@@ -344,6 +380,13 @@ register_activation_hook( __FILE__, function () {
 
     require_once ALTPOST_PATH . 'includes/class-altpost-history.php';
     ALTPOST_History::install();
+
+    if ( ! get_option( 'altpost_activated_at' ) ) {
+        update_option( 'altpost_activated_at', time(), false );
+    }
+    if ( '' === get_option( 'altpost_success_count', '' ) ) {
+        update_option( 'altpost_success_count', 0, false );
+    }
 
     altpost_maybe_upgrade();
 } );

@@ -837,6 +837,9 @@ class ALTPOST_Runner {
             update_post_meta( $id, '_wp_attachment_image_alt', $text );
         }
         update_post_meta( $id, '_altpost_generated_at', time() );
+        if ( function_exists( 'altpost_record_successful_generation' ) ) {
+            altpost_record_successful_generation();
+        }
 
         if ( ! empty( $opts['rename_files'] ) && ! empty( $result['filename'] ) && class_exists( 'ALTPOST_Renamer' )
             && ( '' === $lang || ( class_exists( 'ALTPOST_Multilingual' ) && $lang === ALTPOST_Multilingual::default_language() ) ) ) {

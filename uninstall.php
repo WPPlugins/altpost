@@ -61,6 +61,12 @@ delete_option( 'altpost_batches' );
 delete_option( 'altpost_db_version' );
 delete_option( 'altpost_credits_cache' );
 delete_option( 'altpost_report_history' );
+delete_option( 'altpost_activated_at' );
+delete_option( 'altpost_success_count' );
+
+// Review-nudge user meta.
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- uninstall cleanup.
+$wpdb->query( "DELETE FROM {$wpdb->usermeta} WHERE meta_key IN ('altpost_review_dismissed','altpost_review_later')" );
 
 // Drop history table.
 require_once dirname( __FILE__ ) . '/includes/class-altpost-history.php';

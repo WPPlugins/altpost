@@ -15,6 +15,8 @@ class ALTPOST_Admin {
         add_action( 'admin_init', [ $this, 'register_settings' ] );
         add_action( 'admin_notices', [ $this, 'maybe_show_setup_notice' ] );
         add_action( 'admin_enqueue_scripts', [ $this, 'maybe_enqueue_setup_notice_script' ] );
+        add_action( 'admin_notices', [ $this, 'maybe_show_review_notice' ] );
+        add_action( 'admin_enqueue_scripts', [ $this, 'maybe_enqueue_review_notice_script' ] );
         add_action( 'admin_notices', [ $this, 'maybe_show_quota_notice' ] );
         if ( ALTPOST_Edition::has_module( 'paddle' ) ) {
             add_action( 'admin_notices', [ 'ALTPOST_Paddle', 'maybe_admin_notice' ] );
@@ -48,6 +50,7 @@ class ALTPOST_Admin {
         add_action( 'wp_ajax_altpost_attachment_summary', [ $this, 'ajax_attachment_summary' ] );
 
         add_action( 'wp_ajax_altpost_dismiss_setup_notice',   [ $this, 'ajax_dismiss_setup_notice' ] );
+        add_action( 'wp_ajax_altpost_dismiss_review_notice',  [ $this, 'ajax_dismiss_review_notice' ] );
 
         add_action( 'wp_dashboard_setup', [ $this, 'register_dashboard_widget' ] );
 
@@ -234,6 +237,7 @@ class ALTPOST_Admin {
         remove_all_actions( 'network_admin_notices' );
 
         add_action( 'admin_notices', [ $this, 'maybe_show_setup_notice' ] );
+        add_action( 'admin_notices', [ $this, 'maybe_show_review_notice' ] );
         add_action( 'admin_notices', [ $this, 'maybe_show_quota_notice' ] );
         if ( ALTPOST_Edition::has_module( 'paddle' ) && class_exists( 'ALTPOST_Paddle' ) ) {
             add_action( 'admin_notices', [ 'ALTPOST_Paddle', 'maybe_admin_notice' ] );
@@ -1478,6 +1482,86 @@ class ALTPOST_Admin {
             'jQuery(function($){$("#altpost-setup-notice").on("click",".notice-dismiss",function(){$.post(ajaxurl,{action:"altpost_dismiss_setup_notice",nonce:' . wp_json_encode( wp_create_nonce( 'altpost' ) ) . '});});});',
             'after'
         );
+    }
+
+    /**
+     * Soft review ask — AltPost screens only, after 1 successful generation or 5 days.
+     * Per-user dismiss / snooze (WordPress.org guideline #11).
+     */
+    public function maybe_show_review_notice() {
+        if ( ! $this->should_show_review_notice() ) {
+            return;
+        }
+
+        $review_url = 'https://wordpress.org/support/plugin/altpost/reviews/?rate=5#new-post';
+        ?>
+        <div class="notice notice-info is-dismissible" id="altpost-review-notice">
+            <p>
+                <strong><?php esc_html_e( 'Enjoying AltPost?', 'altpost' ); ?></strong>
+                <?php esc_html_e( 'If it saved you time on alt text, a quick WordPress.org review helps other site owners find it.', 'altpost' ); ?>
+                <a href="<?php echo esc_url( $review_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Leave a review', 'altpost' ); ?></a>
+                &middot;
+                <a href="#" class="altpost-review-later"><?php esc_html_e( 'Maybe later', 'altpost' ); ?></a>
+                &middot;
+                <a href="#" class="altpost-review-done"><?php esc_html_e( 'Already reviewed', 'altpost' ); ?></a>
+            </p>
+        </div>
+        <?php
+    }
+
+    /**
+     * Whether the current admin should see the review nudge.
+     */
+    private function should_show_review_notice() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            return false;
+        }
+
+        $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+        if ( ! $screen || false === strpos( (string) $screen->id, 'altpost' ) ) {
+            return false;
+        }
+
+        $user_id = get_current_user_id();
+        if ( (int) get_user_meta( $user_id, 'altpost_review_dismissed', true ) ) {
+            return false;
+        }
+
+        $later = (int) get_user_meta( $user_id, 'altpost_review_later', true );
+        if ( $later && $later > time() ) {
+            return false;
+        }
+
+        if ( function_exists( 'altpost_ensure_review_tracking' ) ) {
+            altpost_ensure_review_tracking();
+        }
+
+        $successes = (int) get_option( 'altpost_success_count', 0 );
+        $activated = (int) get_option( 'altpost_activated_at', 0 );
+        $five_days = $activated && ( time() - $activated ) >= ( 5 * DAY_IN_SECONDS );
+
+        return ( $successes >= 1 ) || $five_days;
+    }
+
+    /**
+     * Dismiss / snooze handlers for the review notice.
+     */
+    public function maybe_enqueue_review_notice_script() {
+        if ( ! $this->should_show_review_notice() ) {
+            return;
+        }
+
+        wp_enqueue_script( 'jquery' );
+        $nonce = wp_create_nonce( 'altpost' );
+        $js    = 'jQuery(function($){'
+            . 'var $n=$("#altpost-review-notice");'
+            . 'if(!$n.length){return;}'
+            . 'function send(reason){$.post(ajaxurl,{action:"altpost_dismiss_review_notice",nonce:' . wp_json_encode( $nonce ) . ',reason:reason});}'
+            . '$n.on("click",".notice-dismiss",function(){send("dismiss");});'
+            . '$n.on("click",".altpost-review-later",function(e){e.preventDefault();send("later");$n.fadeOut(150);});'
+            . '$n.on("click",".altpost-review-done",function(e){e.preventDefault();send("done");$n.fadeOut(150);});'
+            . '});';
+        wp_add_inline_script( 'jquery-core', $js, 'after' );
     }
 
     /**
@@ -3330,6 +3414,28 @@ class ALTPOST_Admin {
         }
         update_user_meta( get_current_user_id(), 'altpost_setup_dismissed', 1 );
         wp_send_json_success();
+    }
+
+    public function ajax_dismiss_review_notice() {
+        check_ajax_referer( 'altpost', 'nonce' );
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( 'forbidden' );
+        }
+
+        $user_id = get_current_user_id();
+        $reason  = isset( $_POST['reason'] ) ? sanitize_key( wp_unslash( $_POST['reason'] ) ) : 'dismiss';
+
+        if ( 'later' === $reason ) {
+            // Snooze for 30 days.
+            update_user_meta( $user_id, 'altpost_review_later', time() + ( 30 * DAY_IN_SECONDS ) );
+            delete_user_meta( $user_id, 'altpost_review_dismissed' );
+        } else {
+            // dismiss / done / unknown → permanent per-user dismiss.
+            update_user_meta( $user_id, 'altpost_review_dismissed', 1 );
+            delete_user_meta( $user_id, 'altpost_review_later' );
+        }
+
+        wp_send_json_success( [ 'reason' => $reason ] );
     }
 
     public function ajax_register_free() {
