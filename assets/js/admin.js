@@ -8,7 +8,8 @@ jQuery(function ($) {
     var running  = false;
     var paused   = false;
     var stopped  = false;
-    var freshRun = false; // true for the very first tick of each Run selected click
+    var freshRun = false; // true until the first non-locked successful tick
+    var pendingIds = null; // selected IDs for start/retry until the queue is accepted
     var selectedIds = {}; // { id: true } across pages
     var queuePage = 1;
     var queueMeta = { total: 0, pages: 1, credits_remaining: -1, default_select_count: 0 };
@@ -818,8 +819,10 @@ jQuery(function ($) {
             sort:   $('#altpost-queue-sort').val() || 'newest',
             fresh:  freshRun ? 1 : 0
         };
-        if (freshRun) {
-            payload.ids = JSON.stringify(selectedIdList());
+        // Keep sending the selection until a non-locked tick accepts the queue,
+        // including network retries that intentionally drop fresh=1.
+        if (pendingIds && pendingIds.length) {
+            payload.ids = JSON.stringify(pendingIds);
         }
 
         $.ajax({
@@ -838,20 +841,18 @@ jQuery(function ($) {
                 return;
             }
 
-            // Clear "fresh" only after the first successful tick so a network
-            // retry can still send the selected ids. Later ticks must not
-            // re-wipe the queue.
-            freshRun = false;
-
-            // Successful round-trip — clear the retry counter.
-            stepRetries = 0;
-
             var d = resp.data;
 
+            // Lock means the queue was not accepted yet — keep fresh + ids.
             if (d.locked) {
                 setTimeout(step, 700);
                 return;
             }
+
+            // Queue accepted / tick ran. Later ticks must not rebuild.
+            freshRun = false;
+            pendingIds = null;
+            stepRetries = 0;
 
             if (d.paused) {
                 running = false;
@@ -895,6 +896,12 @@ jQuery(function ($) {
             setTimeout(step, 200);
         }).fail(function (xhr, textStatus) {
             // A single network blip shouldn't kill a long run. Retry up to 3x.
+            // If the first fresh request may already have built the queue,
+            // retry without fresh=1 (but still with pendingIds) so we continue
+            // instead of rebuilding and re-spending credits.
+            if (freshRun) {
+                freshRun = false;
+            }
             stepRetries++;
             if (stepRetries <= 3 && textStatus !== 'abort' && !stopped) {
                 setStatus($('#altpost-run-status'), 'Retrying (' + stepRetries + '/3)…');
@@ -903,6 +910,7 @@ jQuery(function ($) {
             }
             running = false;
             stepRetries = 0;
+            pendingIds = null;
             setStatus($('#altpost-run-status'), ALTPOST.i18n.failed, 'is-error');
             updateQueueHint();
         });
@@ -940,6 +948,7 @@ jQuery(function ($) {
         // Mark this as a brand-new run so the first AJAX tick clears any
         // stale queue server-side and rebuilds with the selected IDs.
         freshRun = true;
+        pendingIds = selectedIdList();
         updateQueueHint();
         step();
     });
@@ -956,6 +965,8 @@ jQuery(function ($) {
         paused      = false;
         running     = false;
         stepRetries = 0;
+        freshRun    = false;
+        pendingIds  = null;
         $.post(ALTPOST.ajax, { action: 'altpost_stop', nonce: ALTPOST.nonce }, function () {
             $('#altpost-bar').css('width', '0%');
             $('#altpost-run-counter').text('0 / 0');

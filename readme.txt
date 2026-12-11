@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.6.1
+Stable tag: 7.6.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -123,6 +123,9 @@ Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--d
 
 == Changelog ==
 
+= 7.6.2 =
+* Fix: keep selected IDs through lock waits and safe network retries without rebuilding a started queue
+
 = 7.6.1 =
 * Fix: keep selected images on first-batch network retry (freshRun)
 * Fix: setup wizard done-step shows checkmark instead of digit+check
@@ -221,6 +224,9 @@ Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--d
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.6.2 =
+Safer batch-start retries when the first request is locked or the response is lost.
 
 = 7.6.1 =
 Batch runner retry and small admin UI polish fixes.

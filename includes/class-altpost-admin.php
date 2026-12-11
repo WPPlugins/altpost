@@ -2812,8 +2812,11 @@ class ALTPOST_Admin {
         $sort  = isset( $_POST['sort'] ) ? sanitize_key( wp_unslash( $_POST['sort'] ) ) : '';
         $fresh = ! empty( $_POST['fresh'] );
 
+        // IDs may arrive with fresh=1 (new run) or on network retry after a
+        // lost first response (fresh=0) so a missing queue can still be rebuilt
+        // from the user's selection instead of the whole library.
         $ids = null;
-        if ( $fresh && isset( $_POST['ids'] ) ) {
+        if ( isset( $_POST['ids'] ) ) {
             $raw = wp_unslash( $_POST['ids'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized in sanitize_selected_ids.
             if ( is_string( $raw ) ) {
                 $decoded = json_decode( $raw, true );
@@ -2824,7 +2827,7 @@ class ALTPOST_Admin {
             } else {
                 $ids = [];
             }
-            if ( empty( $ids ) ) {
+            if ( $fresh && empty( $ids ) ) {
                 wp_send_json_error( [
                     'message' => __( 'Select at least one image to run.', 'altpost' ),
                     'code'    => 'no_selection',
