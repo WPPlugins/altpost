@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.7.8
+Stable tag: 7.7.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -116,6 +116,10 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.7.9 =
+* Fix: ignore stale queue responses so oneshot overwrite is not bound/cleared out of order
+* Fix: Start only proceeds after a successful overwrite clear (retry on failure)
 
 = 7.7.8 =
 * Security: content sync only updates posts the current user can edit (edit_post)
@@ -297,6 +301,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.7.9 =
+Stale queue responses ignored; failed overwrite clears block Start until retry succeeds.
 
 = 7.7.8 =
 Content sync requires edit permission on each target post.

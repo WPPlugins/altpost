@@ -78,6 +78,9 @@ jQuery(function ($) {
     var oneshotScopeIdsKey = null;
     var oneshotAwaitingQueue = false;
     var oneshotClearPromise = null;
+    // Set when a server clear fails so Start retries before creating a batch.
+    var oneshotServerNeedsClear = false;
+    var queueLoadSeq = 0;
 
     function selectedIdsKey() {
         return selectedIdList().slice().sort(function (a, b) { return a - b; }).join(',');
@@ -90,6 +93,7 @@ jQuery(function ($) {
     function armOneshotOverwrite(opts) {
         oneshotArmed = true;
         ALTPOST.overwrite = true;
+        oneshotServerNeedsClear = false;
         if (opts && opts.awaitQueue) {
             oneshotAwaitingQueue = true;
             oneshotScopeIdsKey = null;
@@ -115,12 +119,15 @@ jQuery(function ($) {
         ALTPOST.overwrite = !!ALTPOST.overwrite_setting;
         if (opts && opts.clearServer && !ALTPOST.overwrite_setting) {
             // Track the in-flight clear so Start can wait before building a batch.
+            oneshotServerNeedsClear = true;
             var clearReq = $.post(ALTPOST.ajax, {
                 action: 'altpost_clear_overwrite',
                 nonce: ALTPOST.nonce
             });
             oneshotClearPromise = clearReq;
-            clearReq.always(function () {
+            clearReq.done(function () {
+                oneshotServerNeedsClear = false;
+            }).always(function () {
                 if (oneshotClearPromise === clearReq) {
                     oneshotClearPromise = null;
                 }
@@ -876,6 +883,7 @@ jQuery(function ($) {
         } else {
             setHealthFilterStatus('', false, false);
         }
+        var seq = ++queueLoadSeq;
         $.post(ALTPOST.ajax, {
             action: 'altpost_queue_preview',
             nonce: ALTPOST.nonce,
@@ -884,6 +892,9 @@ jQuery(function ($) {
             sort: $('#altpost-queue-sort').val() || 'newest',
             health_issue: ALTPOST.health_issue || ''
         }).done(function (resp) {
+            if (seq !== queueLoadSeq) {
+                return;
+            }
             clearQueueLoadingState();
             if (!resp || !resp.success || !resp.data) {
                 $('#altpost-queue-body').html('<tr class="altpost-empty-row"><td colspan="5">' + escapeHtml(ALTPOST.i18n.failed || 'Failed') + '</td></tr>');
@@ -920,6 +931,9 @@ jQuery(function ($) {
                 }
             }
         }).fail(function () {
+            if (seq !== queueLoadSeq) {
+                return;
+            }
             clearQueueLoadingState();
             if (oneshotAwaitingQueue) {
                 // Queue never seeded — drop oneshot so Start cannot race a stale server flag.
@@ -1264,18 +1278,41 @@ jQuery(function ($) {
         }
 
         // Selection-change clears are async — wait so Start cannot consume a
-        // leftover server oneshot against a new selection.
-        if (oneshotClearPromise) {
+        // leftover server oneshot against a new selection. Only proceed after
+        // a successful clear; a failed clear must retry, not start the batch.
+        function waitForOneshotClearThenStart() {
             running = true;
             setStatus($('#altpost-run-status'), 'Preparing…');
-            oneshotClearPromise.always(function () {
+            var clearWait = oneshotClearPromise;
+            if (!clearWait && oneshotServerNeedsClear && !ALTPOST.overwrite_setting) {
+                clearWait = resetOneshotOverwriteFlag({ clearServer: true });
+            }
+            if (!clearWait) {
+                running = false;
+                proceedStart();
+                return;
+            }
+            clearWait.done(function () {
+                oneshotServerNeedsClear = false;
                 running = false;
                 if (selectedCount() < 1) {
                     setStatus($('#altpost-run-status'), ALTPOST.i18n.select_images || 'Select at least one image to run.', 'is-error');
                     return;
                 }
                 proceedStart();
+            }).fail(function () {
+                running = false;
+                oneshotServerNeedsClear = true;
+                setStatus(
+                    $('#altpost-run-status'),
+                    (ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not reset overwrite. Click Start again.',
+                    'is-error'
+                );
             });
+        }
+
+        if (oneshotClearPromise || (oneshotServerNeedsClear && !ALTPOST.overwrite_setting)) {
+            waitForOneshotClearThenStart();
             return;
         }
         proceedStart();
