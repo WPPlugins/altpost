@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.7.5
+Stable tag: 7.7.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -116,6 +116,11 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.7.6 =
+* Fix: oneshot scope binds only after health-modal queue seed (no rebind on refresh/sort/other issues)
+* Fix: selection-change server clear is awaited before Start can open a fresh batch
+* Fix: quota-stopped runs keep the current selection so overwrite can resume for the same IDs
 
 = 7.7.5 =
 * Fix: overwrite oneshot is scoped to the armed selection (no silent overwrite on later queues)
@@ -285,6 +290,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.7.6 =
+Oneshot overwrite no longer rebinds on queue refresh; Start waits for selection-change clears.
 
 = 7.7.5 =
 Selection-scoped overwrite oneshot and awaited server clear on failed Start re-arm.

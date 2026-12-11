@@ -76,6 +76,7 @@ jQuery(function ($) {
     var oneshotArmed = false;
     var oneshotScopeIdsKey = null;
     var oneshotAwaitingQueue = false;
+    var oneshotClearPromise = null;
 
     function selectedIdsKey() {
         return selectedIdList().slice().sort(function (a, b) { return a - b; }).join(',');
@@ -112,11 +113,18 @@ jQuery(function ($) {
         oneshotScopeIdsKey = null;
         ALTPOST.overwrite = !!ALTPOST.overwrite_setting;
         if (opts && opts.clearServer && !ALTPOST.overwrite_setting) {
-            // Return the jqXHR so callers can wait before unlocking Start.
-            return $.post(ALTPOST.ajax, {
+            // Track the in-flight clear so Start can wait before building a batch.
+            var clearReq = $.post(ALTPOST.ajax, {
                 action: 'altpost_clear_overwrite',
                 nonce: ALTPOST.nonce
             });
+            oneshotClearPromise = clearReq;
+            clearReq.always(function () {
+                if (oneshotClearPromise === clearReq) {
+                    oneshotClearPromise = null;
+                }
+            });
+            return clearReq;
         }
         return $.Deferred().resolve().promise();
     }
@@ -130,16 +138,15 @@ jQuery(function ($) {
         }
     }
 
+    // Only bind once, after the health-modal continue seeds the queue.
+    // Do not rebind on refresh/sort/other issue filters — that would silently
+    // expand overwrite to a different selection.
     function syncOneshotScopeAfterQueueLoad() {
-        if (!oneshotArmed || ALTPOST.overwrite_setting) {
+        if (!oneshotArmed || ALTPOST.overwrite_setting || !oneshotAwaitingQueue) {
             return;
         }
-        // Health-modal continue: bind to the freshly seeded issue selection.
-        // Quota/done reload while still armed: rebind so Start can resume.
-        if (oneshotAwaitingQueue || oneshotScopeIdsKey !== null) {
-            oneshotAwaitingQueue = false;
-            bindOneshotOverwriteScope();
-        }
+        oneshotAwaitingQueue = false;
+        bindOneshotOverwriteScope();
     }
 
     $(document).on('click', '#altpost-win-modal [data-close="1"]', function (e) {
@@ -782,9 +789,12 @@ jQuery(function ($) {
             openOverwriteModal(issue);
             return;
         }
-        // Switching to a missing-only issue must not keep a prior oneshot armed.
-        if (oneshotArmed && !ALTPOST.overwrite_setting && !issueNeedsOverwrite(issue)) {
-            resetOneshotOverwriteFlag({ clearServer: true });
+        // Switching health filters after arming requires a fresh confirmation
+        // (skip while the modal continue is still awaiting its first queue bind).
+        if (oneshotArmed && !ALTPOST.overwrite_setting && !oneshotAwaitingQueue) {
+            if (!issueNeedsOverwrite(issue) || (ALTPOST.health_issue && ALTPOST.health_issue !== issue)) {
+                resetOneshotOverwriteFlag({ clearServer: true });
+            }
         }
         ALTPOST.health_issue = issue;
         setHealthFilterStatus(healthFilterMessage('loading'), false, true);
@@ -896,6 +906,8 @@ jQuery(function ($) {
                 seedDefaultSelection(d.default_ids || []);
             }
             syncOneshotScopeAfterQueueLoad();
+            // Programmatic reseeds must not silently keep overwrite for a new set.
+            invalidateOneshotIfSelectionChanged();
             renderQueueRows(d.items || []);
             renderQueuePager();
             updateQueueHint();
@@ -1098,10 +1110,11 @@ jQuery(function ($) {
 
             if (d.quota_reached) {
                 running = false;
-                // Keep oneshot client flag so Start can re-arm after credits return.
+                // Keep oneshot + the current selection so Start can re-arm for the
+                // same IDs after credits return (do not reseed/rebind scope).
                 setStatus($('#altpost-run-status'), ALTPOST.i18n.quota_reached, 'is-error');
                 updateQueueHint();
-                loadQueue(1, true);
+                loadQueue(1, false);
                 return;
             }
 
@@ -1183,50 +1196,66 @@ jQuery(function ($) {
             step();
         }
 
-        // Start always opens a fresh batch, which consumes the server oneshot.
-        // Re-arm only when oneshot is still scoped to this exact selection.
-        if (oneshotOverwriteActiveForSelection()) {
-            // Lock Start immediately so a second click cannot race the re-arm AJAX.
-            running = true;
-            setStatus($('#altpost-run-status'), (ALTPOST.i18n && ALTPOST.i18n.overwrite_enabling) || 'Enabling overwrite…');
-            $.post(ALTPOST.ajax, {
-                action: 'altpost_enable_overwrite',
-                nonce: ALTPOST.nonce
-            }).done(function (resp) {
-                if (!resp || !resp.success) {
-                    var fail = (resp && resp.data && resp.data.message)
-                        ? resp.data.message
-                        : ((ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.');
-                    // Wait for server clear so a leftover oneshot cannot race Start.
+        function proceedStart() {
+            // Re-arm only when oneshot is still scoped to this exact selection.
+            if (oneshotOverwriteActiveForSelection()) {
+                running = true;
+                setStatus($('#altpost-run-status'), (ALTPOST.i18n && ALTPOST.i18n.overwrite_enabling) || 'Enabling overwrite…');
+                $.post(ALTPOST.ajax, {
+                    action: 'altpost_enable_overwrite',
+                    nonce: ALTPOST.nonce
+                }).done(function (resp) {
+                    if (!resp || !resp.success) {
+                        var fail = (resp && resp.data && resp.data.message)
+                            ? resp.data.message
+                            : ((ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.');
+                        resetOneshotOverwriteFlag({ clearServer: true }).always(function () {
+                            running = false;
+                            setStatus($('#altpost-run-status'), fail, 'is-error');
+                        });
+                        return;
+                    }
+                    beginFreshRun();
+                }).fail(function () {
                     resetOneshotOverwriteFlag({ clearServer: true }).always(function () {
                         running = false;
-                        setStatus($('#altpost-run-status'), fail, 'is-error');
+                        setStatus(
+                            $('#altpost-run-status'),
+                            (ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.',
+                            'is-error'
+                        );
                     });
+                });
+                return;
+            }
+            // Stale oneshot (different selection or still waiting on queue) — clear
+            // server flag before a missing-only run so it cannot leak.
+            if (oneshotArmed && !ALTPOST.overwrite_setting) {
+                running = true;
+                resetOneshotOverwriteFlag({ clearServer: true }).always(function () {
+                    beginFreshRun();
+                });
+                return;
+            }
+            beginFreshRun();
+        }
+
+        // Selection-change clears are async — wait so Start cannot consume a
+        // leftover server oneshot against a new selection.
+        if (oneshotClearPromise) {
+            running = true;
+            setStatus($('#altpost-run-status'), 'Preparing…');
+            oneshotClearPromise.always(function () {
+                running = false;
+                if (selectedCount() < 1) {
+                    setStatus($('#altpost-run-status'), ALTPOST.i18n.select_images || 'Select at least one image to run.', 'is-error');
                     return;
                 }
-                beginFreshRun();
-            }).fail(function () {
-                resetOneshotOverwriteFlag({ clearServer: true }).always(function () {
-                    running = false;
-                    setStatus(
-                        $('#altpost-run-status'),
-                        (ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.',
-                        'is-error'
-                    );
-                });
+                proceedStart();
             });
             return;
         }
-        // Stale oneshot (different selection or still waiting on queue) — clear
-        // server flag before a missing-only run so it cannot leak.
-        if (oneshotArmed && !ALTPOST.overwrite_setting) {
-            running = true;
-            resetOneshotOverwriteFlag({ clearServer: true }).always(function () {
-                beginFreshRun();
-            });
-            return;
-        }
-        beginFreshRun();
+        proceedStart();
     });
 
     $('#altpost-pause').on('click', function (e) {
