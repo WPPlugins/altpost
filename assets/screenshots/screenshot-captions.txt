@@ -1,3 +1,6 @@
-﻿screenshot-1.png: Dashboard — bulk alt text generation with batch runner and live results feed
-screenshot-2.png: Settings — AI language support and output formatting
-screenshot-3.png: Media library — regenerate alt text with AI from attachment details
+screenshot-1.png: Health Score shows coverage and jumps you into the images that still need alt text
+screenshot-2.png: Batch runner writes vision-based alt text with live results you can edit inline
+screenshot-3.png: Missing and filename-based alts are filtered so you fix the worst gaps first
+screenshot-4.png: Optional AI renaming turns image-1.jpg into clear, SEO-friendly filenames
+screenshot-5.png: Compliance Report exports Print/PDF + CSV documentation for accessibility reviews
+screenshot-6.png: Settings stay simple — language, formatting, rename, and content sync without API keys

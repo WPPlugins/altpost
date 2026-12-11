@@ -4,65 +4,55 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.6.3
+Stable tag: 7.6.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Free AI alt text generator for WordPress. Bulk-generate SEO-ready alt text and rename generic filenames like image-1.jpg — no API keys needed.
+Fix missing image alt text in bulk — AI vision, no API keys, free tier included.
 
 == Description ==
 
 https://www.youtube.com/watch?v=8pUS9OqTwV8
 
-AltPost is an AI alt text generator for WordPress that creates SEO-friendly image alt text for new uploads and your existing media library. There is no API key to create and no OpenAI account to manage — AltPost Managed handles the AI for you.
+**Fix missing alt text in minutes — no OpenAI account, no API keys.**
 
-Start free (60 images in your first month, then 15/month), then scale with bulk generation built for WooCommerce stores, publishers, agencies, and image-heavy WordPress sites.
+AltPost uses vision AI to describe your images, then writes SEO-friendly alt text across new uploads and your existing media library. Start free (**60 images in your first month**, then **15/month**). Watch a 45s demo: https://www.youtube.com/watch?v=8pUS9OqTwV8
 
-AltPost also includes optional AI image renaming so generic files like `image-1.jpg`, `IMG_1234.png`, or `DSC0001.jpg` become clear, descriptive, SEO-friendly filenames as part of the same workflow.
+Built and used by A63 Digital on client WooCommerce and content sites.
 
-Built by A63 Digital, a working WordPress agency in Dublin, Ireland.
+**Why install AltPost**
 
-**Included in this free plugin**
+* **No API keys** — AltPost Managed runs the AI for you
+* **Alt Text Health Score** — 0–100 site score with issue filters
+* **Bulk runner** — Start / Pause / Stop with live results
+* **Filename cleanup** — turn `IMG_1234.jpg` into descriptive, SEO-ready names
+* **Compliance export** — Print/PDF + CSV for accessibility documentation
+* **Rollback** — undo one image or an entire batch
+* **WPML & Polylang** — alt text in every language of your site
 
-* Vision-based alt text — the AI actually sees and describes your images
-* Optional AI renaming of generic filenames (e.g. image-1.jpg → descriptive-slug.jpg)
-* Batch runner with Start / Pause / Stop controls
-* Inline editable results table with debounced autosave
-* Rollback to previous alt text with one click
-* Filename-as-alt detection (treats `IMG_1234.jpg` as missing)
-* Alt Text Health Score — 0–100 site score with issue filters
-* Compliance Report export (Print/PDF + CSV) for alt text documentation
-* WPML and Polylang compatible — alt text in every language of your site
-* Batch history with one-click undo for entire runs
-* Optional sync of alt text into post content (Gutenberg, classic, Elementor) — off by default
-* WP-CLI: `wp altpost scan`, `generate`, and `rollback`
-* Compatibility with major page builders (Gutenberg, Elementor, Beaver Builder, Divi, WPBakery, Bricks, Oxygen)
-* Cache plugin support (WP Rocket, W3 Total Cache, LiteSpeed Cache, and others)
+**Also included**
 
-Use AltPost as an alt text checker: it scans your media library for images with missing alt text or filename-based placeholders such as `IMG_1234.jpg`, then lets you generate proper descriptions for those images in bulk.
+Inline editable results, filename-as-alt detection, optional sync into post content (Gutenberg / classic / Elementor), WP-CLI (`wp altpost scan|generate|rollback`), and compatibility with major page builders and cache plugins.
 
-Meaningful alt text is required under WCAG 2.1 and the European Accessibility Act (in force since June 2025). AltPost helps WordPress sites meet those accessibility requirements by generating accurate, human-readable alt text at scale.
+Meaningful alt text supports WCAG 2.1 and European Accessibility Act requirements. AltPost helps you find gaps and remediate at scale.
 
-**Free tier (service credits)**
-
-New free registrations get **60 AI-generated images in their first calendar month**, then **15 images per month** after that — register your email during setup (no credit card required). Credits are enforced by the AltPost Managed API (`api.a63.ai`), not by locking PHP features inside this plugin.
-
-**AltPost Pro (separate plugin — not in this zip)**
-
-Advanced features (context-aware SEO alt text, background processing, Image Manager, Broken Image Scanner, title & description generation, higher monthly limits) ship in a **separate** AltPost Pro plugin from [a63.ai/altpost](https://a63.ai/altpost/). This WordPress.org build does **not** include those modules and does **not** gate them behind a license key.
+**AltPost Pro** (separate plugin — not in this zip) adds higher limits and advanced automation at [a63.ai/altpost](https://a63.ai/altpost/).
 
 == Installation ==
 
-1. Upload the plugin folder to `/wp-content/plugins/altpost/`
-2. Activate through the WordPress Plugins menu
-3. Open the setup wizard and register your email for the free tier
-4. Visit **AltPost → Dashboard → Run selected** to begin processing
+1. Install from Plugins → Add New, or upload the plugin folder to `/wp-content/plugins/altpost/`
+2. Activate AltPost
+3. Open the setup wizard and register your email for the free tier (no credit card)
+4. Go to **AltPost → Dashboard**, select images, and click **Run selected**
 
 == Screenshots ==
 
-1. Dashboard — bulk alt text generation with batch runner and live results feed
-2. Settings — AI language support and output formatting
-3. Media library — regenerate alt text with AI from attachment details
+1. Health Score shows coverage and jumps you into the images that still need alt text
+2. Batch runner writes vision-based alt text with live results you can edit inline
+3. Missing and filename-based alts are filtered so you fix the worst gaps first
+4. Optional AI renaming turns image-1.jpg into clear, SEO-friendly filenames
+5. Compliance Report exports Print/PDF + CSV documentation for accessibility reviews
+6. Settings stay simple — language, formatting, rename, and content sync without API keys
 
 == External services ==
 
@@ -85,7 +75,35 @@ Free-tier users also submit a registration request to `https://api.a63.ai/api/al
 
 = Do I need an OpenAI or Google AI account? =
 
-No. AltPost Managed runs the AI for you. You only need to register your email for the free tier.
+No. AltPost Managed runs the AI for you. Register your email for the free tier — no API keys.
+
+= Is this trialware? =
+
+No. Everything in this WordPress.org zip is fully usable. The free tier is a remote API credit quota (60 images in the first month, then 15/month). Pro features ship as a separate plugin.
+
+= Will it rename my image files? =
+
+Optionally. Enable **Rename Generic Filenames** in Settings to replace names like `image-1.jpg` or `IMG_1234.png` with descriptive filenames when alt text is generated (same AI credit).
+
+= Can it help with EAA / WCAG alt text requirements? =
+
+Yes. AltPost finds missing or filename-based alt text, generates human-readable replacements, and can export a Compliance Report. That report is an operational record — not a legal certification.
+
+= Does it work with WPML or Polylang? =
+
+Yes. Generate alt text per selected site language (1 credit per language per image).
+
+= Do I have to opt in to marketing emails? =
+
+No. Marketing updates are optional. Email registration is only used to identify your free-tier site for credit tracking.
+
+= Can I sync alt text into post content? =
+
+Yes, optionally. Enable **Sync Alt Into Post Content** in Settings (off by default). Gutenberg, classic markup, and Elementor image widgets are supported; undo restores meta and content.
+
+= Does AltPost support WP-CLI? =
+
+Yes: `wp altpost scan`, `wp altpost generate`, and `wp altpost rollback`.
 
 = What image formats are supported? =
 
@@ -95,35 +113,10 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
-= Is this trialware? =
-
-No. Everything in this WordPress.org zip is fully usable. The free tier limit is a remote API credit quota (60 images in the first month, then 15 images/month). Pro features are not present in this codebase; they ship as a separate plugin.
-
-= Do I have to opt in to marketing emails? =
-
-No. Marketing updates are optional. Email registration is only used to identify your free-tier site for credit tracking.
-
-= Does AltPost work with WPML or Polylang? =
-
-Yes. When either plugin is active, AltPost can generate alt text for each selected site language (1 credit per language per image). Shared-media setups store extra languages in meta and serve them on the frontend.
-
-= Can AltPost prove my site's images meet EAA/WCAG requirements? =
-
-AltPost can export a Compliance Report that documents alt text coverage, open issues, and remediation history (with WCAG 2.1 SC 1.1.1 and European Accessibility Act context). It is an operational record — not a legal certification of compliance.
-
-= Does AltPost rename image files? =
-
-Optionally. Enable **Rename Generic Filenames** in Settings to replace names like `image-1.jpg` or `IMG_1234.png` with descriptive, SEO-friendly filenames when alt text is generated. Uses the same AI credit as alt generation.
-
-= Can I sync alt text into post content? =
-
-Yes, optionally. Enable **Sync Alt Into Post Content** in Settings (off by default), preview how many occurrences would change, then confirm. Gutenberg, classic markup, and Elementor image widgets are updated; undo restores both attachment meta and content.
-
-= Does AltPost support WP-CLI? =
-
-Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--dry-run`, `--force`), and `wp altpost rollback` (`--batch` or `--last`).
-
 == Changelog ==
+
+= 7.6.4 =
+* Docs/assets: refreshed WordPress.org banner, outcome screenshots, and sales-focused description/FAQ
 
 = 7.6.3 =
 * Fix: reset network retry budget after successful lock waits during batch start
@@ -229,6 +222,9 @@ Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--d
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.6.4 =
+WordPress.org listing refresh: new banner, screenshots, and clearer plugin description.
 
 = 7.6.3 =
 Batch start retry budget no longer shared across successful lock waits.
