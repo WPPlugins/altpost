@@ -166,6 +166,24 @@ class ALTPOST_Content_Sync {
 	 * @param string $batch_id      Batch UUID.
 	 * @return array{posts:int,occurrences:int}
 	 */
+	/**
+	 * Whether the current actor may modify a post during content sync.
+	 *
+	 * Requires edit_post on the target so Authors cannot rewrite other users'
+	 * published content (or strip unfiltered HTML via content_save_pre) when
+	 * regenerating alt text for an attachment they own.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool
+	 */
+	public static function user_can_sync_post( $post_id ) {
+		$post_id = (int) $post_id;
+		if ( $post_id <= 0 ) {
+			return false;
+		}
+		return current_user_can( 'edit_post', $post_id );
+	}
+
 	public static function sync_attachment( $attachment_id, $new_alt, $batch_id = '' ) {
 		if ( ! self::is_enabled() ) {
 			return [ 'posts' => 0, 'occurrences' => 0 ];
@@ -188,6 +206,9 @@ class ALTPOST_Content_Sync {
 		foreach ( self::find_post_ids( $attachment_id, $urls ) as $post_id ) {
 			$post = get_post( $post_id );
 			if ( ! $post || 'revision' === $post->post_type ) {
+				continue;
+			}
+			if ( ! self::user_can_sync_post( $post_id ) ) {
 				continue;
 			}
 
@@ -677,6 +698,9 @@ class ALTPOST_Content_Sync {
 	public static function restore_content_row( $row ) {
 		$post_id = (int) ( $row->post_id ?? 0 );
 		if ( $post_id <= 0 ) {
+			return false;
+		}
+		if ( ! self::user_can_sync_post( $post_id ) ) {
 			return false;
 		}
 		$extra = [];
