@@ -382,7 +382,9 @@ class ALTPOST_Admin {
      * @param string $title Accessible screen title (visually hidden; shown in nav tab).
      */
     private function render_page_header( $title ) {
-        $this->render_brand_header();
+        $this->render_brand_header(
+            '<span class="altpost-badge altpost-badge-info">v' . esc_html( ALTPOST_VERSION ) . '</span>'
+        );
         echo '<h1 class="screen-reader-text">' . esc_html( $title ) . '</h1>';
     }
 

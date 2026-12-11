@@ -576,34 +576,69 @@ class ALTPOST_Managed {
         $used++;
         set_transient( 'altpost_mock_usage_' . gmdate( 'Y_m' ), $used, MONTH_IN_SECONDS );
 
-        $alt = __( 'Mock alt text — navy leather boat shoes with white laces (sandbox)', 'altpost' );
+        $url = (string) ( $body['image']['url'] ?? '' );
+        $basename = strtolower( (string) basename( parse_url( $url, PHP_URL_PATH ) ?: $url ) );
+        $catalog = [
+            'img_4821'  => [
+                'alt' => 'Barista pouring latte art into a white ceramic cup on a wooden cafe counter',
+                'title' => 'Latte art at the cafe counter',
+                'description' => 'Fresh espresso drink with patterned foam, served in a bright specialty coffee shop.',
+                'filename' => 'barista-latte-art-cafe-counter',
+            ],
+            'dsc03412'  => [
+                'alt' => 'Golden freshly baked bread loaves and rolls arranged on a rustic wooden bakery table',
+                'title' => 'Fresh bakery bread display',
+                'description' => 'Assorted artisan loaves and rolls still warm from the oven on a wooden board.',
+                'filename' => 'fresh-baked-bread-bakery-display',
+            ],
+            'image-7'   => [
+                'alt' => 'Open laptop on a tidy desk with code on screen beside a notebook and coffee mug',
+                'title' => 'Laptop workspace for remote work',
+                'description' => 'Modern desk setup with a laptop displaying code, notebook, and coffee for focused work.',
+                'filename' => 'laptop-desk-remote-workspace',
+            ],
+            'img_0199'  => [
+                'alt' => 'Bright red running shoe with black accents photographed from above on a light background',
+                'title' => 'Red performance running shoe',
+                'description' => 'Lightweight athletic sneaker in bold red, designed for everyday training and road runs.',
+                'filename' => 'red-running-shoe-product-photo',
+            ],
+        ];
+        $pick = [
+            'alt' => 'Product photo with clear subject, natural lighting, and clean background',
+            'title' => 'Product photo',
+            'description' => 'Clear product image suitable for catalog and accessibility alt text.',
+            'filename' => 'product-photo-descriptive-name',
+        ];
+        foreach ( $catalog as $needle => $row ) {
+            if ( false !== strpos( $basename, $needle ) ) {
+                $pick = $row;
+                break;
+            }
+        }
         if ( ! empty( $body['context'] ) ) {
-            $alt = sprintf(
-                /* translators: %s: context snippet */
-                __( 'Mock alt for: %s', 'altpost' ),
-                mb_substr( (string) $body['context'], 0, 80 )
-            );
+            $pick['alt'] = rtrim( $pick['alt'], '.' ) . ' — ' . mb_substr( (string) $body['context'], 0, 60 );
         }
 
         $out = [
-            'alt'               => $alt,
+            'alt'               => $pick['alt'],
             'credits_used'      => $used,
             'credits_remaining' => max( 0, $limit - $used ),
             'credits_limit'     => $limit,
             'plan'              => $plan,
             'provider_used'     => 'gemini',
             'model_used'        => 'gemini-1.5-flash',
-            'request_id'        => 'mock_' . wp_generate_password( 8, false ),
+            'request_id'        => 'demo_' . wp_generate_password( 8, false ),
             'resets_at'         => gmdate( 'Y-m-01\T00:00:00\Z', strtotime( 'first day of next month' ) ),
         ];
 
         if ( ! empty( $body['want_full'] ) ) {
-            $out['title']       = __( 'Mock Image Title', 'altpost' );
-            $out['description'] = __( 'Mock image description generated in sandbox mode.', 'altpost' );
+            $out['title']       = $pick['title'];
+            $out['description'] = $pick['description'];
         }
 
         if ( ! empty( $body['want_filename'] ) ) {
-            $out['filename'] = 'mock-navy-boat-shoes';
+            $out['filename'] = $pick['filename'];
         }
 
         return $out;
