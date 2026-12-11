@@ -3,7 +3,7 @@
  * Plugin Name: AltPost – Free AI Alt Text, No API Keys
  * Plugin URI:  https://a63.ai/altpost
  * Description: Fix missing image alt text in bulk — AI vision, no API keys, free tier included. (WordPress.org free edition)
- * Version:     7.6.6
+ * Version:     7.6.7
  * Author:      A63 Digital Limited
  * Author URI:  https://a63digital.com/
  * License:     GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/includes/edition.php';
 require_once __DIR__ . '/includes/class-altpost-edition.php';
 
-define( 'ALTPOST_VERSION', '7.6.6' );
+define( 'ALTPOST_VERSION', '7.6.7' );
 define( 'ALTPOST_FILE', __FILE__ );
 define( 'ALTPOST_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ALTPOST_URL', plugin_dir_url( __FILE__ ) );
@@ -312,21 +312,24 @@ function altpost_maybe_upgrade() {
 }
 
 /**
- * Ensure activation timestamp and success counter exist (backfill once).
+ * Ensure activation timestamp and success counter exist.
+ *
+ * Also repairs a sticky zero left by 7.6.5 activation seeding, by recounting
+ * from `_altpost_generated_at` whenever the stored count is unset or 0.
  */
 function altpost_ensure_review_tracking() {
     if ( ! get_option( 'altpost_activated_at' ) ) {
         update_option( 'altpost_activated_at', time(), false );
     }
 
-    // Empty string default distinguishes "unset" from a real zero count.
-    if ( '' === get_option( 'altpost_success_count', '' ) ) {
+    $raw = get_option( 'altpost_success_count', '' );
+    if ( '' === $raw || 0 === (int) $raw ) {
         global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-shot backfill for review nudge.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- backfill/repair for review nudge.
         $n = (int) $wpdb->get_var(
             "SELECT COUNT(DISTINCT post_id) FROM {$wpdb->postmeta} WHERE meta_key = '_altpost_generated_at'"
         );
-        update_option( 'altpost_success_count', $n, false );
+        update_option( 'altpost_success_count', max( (int) $raw, $n ), false );
     }
 }
 
