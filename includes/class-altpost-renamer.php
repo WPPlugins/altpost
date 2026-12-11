@@ -12,6 +12,9 @@ class ALTPOST_Renamer {
     /**
      * Rename an attachment's files on disk using an AI-suggested basename (no extension).
      *
+     * On success, registers 301 redirects from old original + size URLs to the new ones.
+     * If a size move fails after the original was moved, rolls the original back.
+     *
      * @param int    $attachment_id Attachment post ID.
      * @param string $suggested     Filename slug without extension (e.g. blue-ceramic-vase).
      * @return string|WP_Error New basename on success, or WP_Error.
@@ -49,6 +52,18 @@ class ALTPOST_Renamer {
             return $fs;
         }
 
+        $old_url = (string) wp_get_attachment_url( $attachment_id );
+        $old_meta = wp_get_attachment_metadata( $attachment_id );
+        $old_size_urls = [];
+        if ( is_array( $old_meta ) && ! empty( $old_meta['sizes'] ) && is_array( $old_meta['sizes'] ) ) {
+            foreach ( array_keys( $old_meta['sizes'] ) as $size_name ) {
+                $src = wp_get_attachment_image_src( $attachment_id, $size_name );
+                if ( is_array( $src ) && ! empty( $src[0] ) ) {
+                    $old_size_urls[ $size_name ] = (string) $src[0];
+                }
+            }
+        }
+
         $new_basename = wp_unique_filename( $dir, $slug . '.' . $ext );
         $new_path     = trailingslashit( $dir ) . $new_basename;
 
@@ -56,8 +71,11 @@ class ALTPOST_Renamer {
             return new WP_Error( 'rename_failed', __( 'Could not rename the original image file.', 'altpost' ) );
         }
 
-        $meta = wp_get_attachment_metadata( $attachment_id );
-        if ( is_array( $meta ) && ! empty( $meta['sizes'] ) && is_array( $meta['sizes'] ) ) {
+        $meta          = is_array( $old_meta ) ? $old_meta : [];
+        $moved_sizes   = []; // [ size => [ 'old' => path, 'new' => path ] ]
+        $size_failed   = false;
+
+        if ( ! empty( $meta['sizes'] ) && is_array( $meta['sizes'] ) ) {
             foreach ( $meta['sizes'] as $size => $data ) {
                 if ( empty( $data['file'] ) ) {
                     continue;
@@ -82,8 +100,28 @@ class ALTPOST_Renamer {
 
                 if ( $fs->move( $old_size_path, $new_size_path, true ) ) {
                     $meta['sizes'][ $size ]['file'] = $new_size_base;
+                    $moved_sizes[ $size ]           = [
+                        'old' => $old_size_path,
+                        'new' => $new_size_path,
+                    ];
+                } else {
+                    $size_failed = true;
+                    break;
                 }
             }
+        }
+
+        if ( $size_failed ) {
+            // Roll back size moves, then original.
+            foreach ( array_reverse( $moved_sizes, true ) as $paths ) {
+                if ( file_exists( $paths['new'] ) ) {
+                    $fs->move( $paths['new'], $paths['old'], true );
+                }
+            }
+            if ( file_exists( $new_path ) ) {
+                $fs->move( $new_path, $file, true );
+            }
+            return new WP_Error( 'rename_failed', __( 'Could not rename all image sizes; no files were changed.', 'altpost' ) );
         }
 
         if ( is_array( $meta ) ) {
@@ -96,6 +134,20 @@ class ALTPOST_Renamer {
         update_post_meta( $attachment_id, '_altpost_renamed_at', time() );
 
         clean_attachment_cache( $attachment_id );
+
+        // 301 old → new so external links / Google Images keep working.
+        if ( class_exists( 'ALTPOST_Redirects' ) ) {
+            $new_url = (string) wp_get_attachment_url( $attachment_id );
+            if ( $old_url && $new_url && $old_url !== $new_url ) {
+                ALTPOST_Redirects::add( $old_url, $new_url );
+            }
+            foreach ( $old_size_urls as $size_name => $old_size_url ) {
+                $src = wp_get_attachment_image_src( $attachment_id, $size_name );
+                if ( is_array( $src ) && ! empty( $src[0] ) && $old_size_url !== $src[0] ) {
+                    ALTPOST_Redirects::add( $old_size_url, (string) $src[0] );
+                }
+            }
+        }
 
         return $new_basename;
     }

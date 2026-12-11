@@ -143,10 +143,14 @@ class ALTPOST_Processor {
      * @param string|null       $language_override Lang code or API name (null = settings).
      * @return array{alt:string,title:string,description:string,filename:string}|WP_Error
      */
-    public static function vision_payload( $image_url, $context = null, $want_full = false, $language_override = null ) {
+    public static function vision_payload( $image_url, $context = null, $want_full = false, $language_override = null, $force_fresh = false ) {
         $args = self::build_args( $context, $want_full, $language_override );
         if ( is_wp_error( $args ) ) {
             return $args;
+        }
+
+        if ( $force_fresh ) {
+            $args['force'] = true;
         }
 
         $r = ALTPOST_Managed::generate( $image_url, $args );

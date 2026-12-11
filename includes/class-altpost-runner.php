@@ -14,6 +14,8 @@ class ALTPOST_Runner {
     const PAUSE_KEY   = 'altpost_paused';
     const RESULTS_KEY = 'altpost_last_results';
     const TOTALS_KEY  = 'altpost_run_totals';
+    /** One-shot Health overwrite for the current batch (not Settings). */
+    const FORCE_OVERWRITE_KEY = 'altpost_batch_force_overwrite';
 
     /**
      * Hard wall-clock deadline (seconds) for a single AJAX tick. Keeps us
@@ -144,7 +146,7 @@ class ALTPOST_Runner {
         global $wpdb;
 
         $opts      = get_option( ALTPOST_OPTIONS_KEY, [] );
-        $overwrite = ! empty( $opts['overwrite'] );
+        $overwrite = self::should_overwrite();
 
         $sort = (string) $sort;
         if ( ! in_array( $sort, [ 'oldest', 'newest', 'modified', 'random' ], true ) ) {
@@ -357,7 +359,7 @@ class ALTPOST_Runner {
         }
 
         $opts      = get_option( ALTPOST_OPTIONS_KEY, [] );
-        $overwrite = ! empty( $opts['overwrite'] );
+        $overwrite = self::should_overwrite();
 
         // Resolve sort: explicit arg > saved option > default.
         $sort = (string) $sort;
@@ -502,6 +504,7 @@ class ALTPOST_Runner {
         // If the queue is empty, fire completion hook (clears builder caches).
         $done = empty( $queue );
         if ( $done ) {
+            self::clear_batch_overwrite();
             if ( class_exists( 'ALTPOST_History' ) ) {
                 $bid = isset( $totals['batch_id'] ) ? (string) $totals['batch_id'] : ALTPOST_History::current_batch_id();
                 ALTPOST_History::finish_batch( $bid, $totals );
@@ -731,14 +734,41 @@ class ALTPOST_Runner {
     }
 
     /**
+     * Whether this tick/batch should overwrite existing alts.
+     */
+    public static function should_overwrite() {
+        $opts = get_option( ALTPOST_OPTIONS_KEY, [] );
+        if ( ! empty( $opts['overwrite'] ) ) {
+            return true;
+        }
+        return (bool) get_transient( self::FORCE_OVERWRITE_KEY );
+    }
+
+    /**
+     * Enable overwrite for the next hour of batch work (one-shot, not Settings).
+     */
+    public static function enable_batch_overwrite( $ttl = null ) {
+        $ttl = null === $ttl ? HOUR_IN_SECONDS : (int) $ttl;
+        set_transient( self::FORCE_OVERWRITE_KEY, 1, max( 60, $ttl ) );
+    }
+
+    /**
+     * Clear the one-shot batch overwrite flag.
+     */
+    public static function clear_batch_overwrite() {
+        delete_transient( self::FORCE_OVERWRITE_KEY );
+    }
+
+    /**
      * Process a single attachment: fetch, generate, update.
      *
      * @param int    $id              Attachment ID.
      * @param bool   $force_overwrite Overwrite existing alt text.
      * @param string $lang            Language code (empty = settings / default).
+     * @param bool   $force_fresh     Bypass Managed vision response cache.
      * @return string|WP_Error  Generated alt text on success.
      */
-    public static function process_single( $id, $force_overwrite = false, $lang = '' ) {
+    public static function process_single( $id, $force_overwrite = false, $lang = '', $force_fresh = false ) {
         $id = (int) $id;
 
         if ( ! ALTPOST_License::can_generate() ) {
@@ -790,8 +820,9 @@ class ALTPOST_Runner {
                       && ( '' === $lang || ( class_exists( 'ALTPOST_Multilingual' ) && $lang === ALTPOST_Multilingual::default_language() ) );
 
         $lang_override = '' !== $lang ? $lang : null;
-        // Title/caption/description are derived from alt locally — never request extra AI fields.
-        $result        = ALTPOST_Processor::vision_payload( $url, $context, false, $lang_override );
+        // When Settings asks for title/caption/description, request them from Managed;
+        // otherwise Processor derives local fallbacks from alt when apply_attachment_seo runs.
+        $result        = ALTPOST_Processor::vision_payload( $url, $context, $generate_full, $lang_override, $force_fresh );
 
         if ( is_wp_error( $result ) ) {
             if ( self::is_proxy_fatal_error( $result ) ) {

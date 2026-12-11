@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.6.10
+Stable tag: 7.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -24,15 +24,17 @@ Built and used by A63 Digital on client WooCommerce and content sites.
 
 * **No API keys** — AltPost Managed runs the AI for you
 * **Alt Text Health Score** — 0–100 site score with issue filters
-* **Bulk runner** — Start / Pause / Stop with live results
-* **Filename cleanup** — turn `IMG_1234.jpg` into descriptive, SEO-ready names
+* **WordPress Site Health** — missing-alt coverage appears under Tools → Site Health
+* **Bulk runner** — Start / Pause / Stop with live results and a post-batch win summary
+* **Filename cleanup** — turn `IMG_1234.jpg` into descriptive, SEO-ready names (with 301 redirects)
+* **Decorative images** — mark WCAG empty-alt images so they are skipped
 * **Compliance export** — Print/PDF + CSV for accessibility documentation
 * **Rollback** — undo one image or an entire batch
 * **WPML & Polylang** — alt text in every language of your site
 
 **Also included**
 
-Inline editable results, filename-as-alt detection, optional sync into post content (Gutenberg / classic / Elementor), WP-CLI (`wp altpost scan|generate|rollback`), and compatibility with major page builders and cache plugins.
+Inline editable results, filename-as-alt detection, optional sync into post content (Gutenberg / classic editor / Elementor), WP-CLI (`wp altpost scan|generate|rollback`), and cache-plugin compatibility.
 
 Meaningful alt text supports WCAG 2.1 and European Accessibility Act requirements. AltPost helps you find gaps and remediate at scale.
 
@@ -114,6 +116,18 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.7.0 =
+* New: WordPress Site Health test for missing alt text coverage
+* New: post-batch win moment with Health Score delta + soft review CTA
+* New: mark images as decorative (skipped by Batch Runner; empty alt)
+* New: Settings → Refresh credits; Generate Title/Caption/Description available on .org builds (AI when enabled)
+* Fix: renaming files now registers 301 redirects and rolls back on partial size-move failure
+* Fix: Re-run / media regenerate bypasses the 7-day vision cache
+* Fix: Managed HTTP no longer sleeps inside AJAX ticks (avoids tick timeouts)
+* Fix: Health “overwrite” enables overwrite for the current batch only (Settings unchanged)
+* Fix: setup Activate no longer double-binds; summary modal a11y; results ID click uses a stable class
+* Perf: health scan caps cached issue IDs while keeping accurate counts
 
 = 7.6.10 =
 * Fix: setup welcome notice dismiss now persists (reads the same per-user meta the AJAX handler writes)
@@ -241,6 +255,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.7.0 =
+Site Health integration, safer renames with redirects, fresher re-runs, batch overwrite one-shot, and post-batch Health Score win moment.
 
 = 7.6.10 =
 Setup notice dismiss sticks per user.

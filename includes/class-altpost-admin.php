@@ -51,6 +51,9 @@ class ALTPOST_Admin {
 
         add_action( 'wp_ajax_altpost_dismiss_setup_notice',   [ $this, 'ajax_dismiss_setup_notice' ] );
         add_action( 'wp_ajax_altpost_dismiss_review_notice',  [ $this, 'ajax_dismiss_review_notice' ] );
+        add_action( 'wp_ajax_altpost_toggle_decorative',      [ $this, 'ajax_toggle_decorative' ] );
+        add_action( 'wp_ajax_altpost_refresh_credits',        [ $this, 'ajax_refresh_credits' ] );
+        add_action( 'wp_ajax_altpost_batch_win',              [ $this, 'ajax_batch_win' ] );
 
         add_action( 'wp_dashboard_setup', [ $this, 'register_dashboard_widget' ] );
 
@@ -610,12 +613,12 @@ class ALTPOST_Admin {
                 'health_queue_empty'  => __( 'No images found with %s.', 'altpost' ),
                 'overwrite_title'     => __( 'Overwrite existing alt text?', 'altpost' ),
                 /* translators: %s: health issue label, e.g. "Duplicate alt text" */
-                'overwrite_body'      => __( 'These images already have alt text (%s). To regenerate and update them in Batch Runner, enable “Replace existing alt text when present” in Settings.', 'altpost' ),
-                'overwrite_enable'    => __( 'Enable overwrite & continue', 'altpost' ),
+                'overwrite_body'      => __( 'These images already have alt text (%s). Continue to regenerate them for this batch only — your Settings overwrite preference is unchanged.', 'altpost' ),
+                'overwrite_enable'    => __( 'Overwrite for this batch', 'altpost' ),
                 'overwrite_cancel'    => __( 'Cancel', 'altpost' ),
                 'overwrite_settings'  => __( 'Open Settings', 'altpost' ),
                 'overwrite_enabling'  => __( 'Enabling…', 'altpost' ),
-                'overwrite_failed'    => __( 'Could not enable overwrite. Try Settings.', 'altpost' ),
+                'overwrite_failed'    => __( 'Could not enable overwrite for this batch. Try again or use Settings.', 'altpost' ),
                 'undo_confirm'        => __( 'Undo this entire batch? Alt text will be restored for every image in the run.', 'altpost' ),
                 'undo_working'        => __( 'Undoing batch…', 'altpost' ),
                 'undo_done'           => __( 'Batch undone', 'altpost' ),
@@ -680,9 +683,7 @@ class ALTPOST_Admin {
             add_settings_field( 'multilingual_langs', __( 'Generate for languages', 'altpost' ), [ $this, 'field_multilingual_langs' ], 'altpost', 'altpost_multilingual' );
         }
 
-        if ( ! ALTPOST_Edition::is_org() ) {
-            add_settings_field( 'generate_title_desc', __( 'Generate Title, Caption & Description', 'altpost' ), [ $this, 'field_generate_title_desc' ], 'altpost', 'altpost_output' );
-        }
+        add_settings_field( 'generate_title_desc', __( 'Generate Title, Caption & Description', 'altpost' ), [ $this, 'field_generate_title_desc' ], 'altpost', 'altpost_output' );
 
         add_settings_section( 'altpost_behave', __( 'Behavior', 'altpost' ), '__return_false', 'altpost' );
         add_settings_field( 'overwrite', __( 'Overwrite Existing', 'altpost' ), [ $this, 'field_overwrite' ], 'altpost', 'altpost_behave' );
@@ -833,6 +834,10 @@ class ALTPOST_Admin {
         } else {
             echo '<p>' . esc_html__( 'Unlimited credits (developer mode).', 'altpost' ) . '</p>';
         }
+
+        echo '<p><button type="button" class="button" id="altpost-refresh-credits">'
+            . esc_html__( 'Refresh credits', 'altpost' ) . '</button> '
+            . '<span id="altpost-refresh-credits-status" class="description" aria-live="polite"></span></p>';
 
         if ( ! $licensed && ! ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE ) ) {
             if ( ALTPOST_License::is_free_registered() ) {
@@ -1004,9 +1009,9 @@ class ALTPOST_Admin {
         echo '<label><input type="checkbox" name="' . esc_attr( ALTPOST_OPTIONS_KEY ) . '[generate_title_desc]" value="1" ';
         checked( $val, true );
         echo ' /> ';
-        esc_html_e( 'Also fill Image Title, Caption, and Description from the alt text', 'altpost' );
+        esc_html_e( 'Also generate Image Title, Caption, and Description with AI', 'altpost' );
         echo '</label>';
-        echo '<p class="description">' . esc_html__( 'No extra AI cost — Title, Caption, and Description are copied from the alt text already generated. Empty caption/description and filename-like titles (for example 6@2x) are always filled. When this is checked, existing values are replaced too.', 'altpost' ) . '</p>';
+        echo '<p class="description">' . esc_html__( 'When enabled, AltPost asks the vision model for title and description (same credit as alt). When disabled, only alt text is requested and Title/Caption/Description stay unchanged unless already empty and derived locally.', 'altpost' ) . '</p>';
     }
 
     public function field_overwrite() {
@@ -1481,13 +1486,30 @@ class ALTPOST_Admin {
         </div>
 
         <!-- Attachment Summary Modal -->
-        <div class="altpost-modal" id="altpost-summary-modal" aria-hidden="true" role="dialog" aria-labelledby="altpost-summary-title">
+        <div class="altpost-modal" id="altpost-summary-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="altpost-summary-title">
             <div class="altpost-modal-backdrop" data-close="1"></div>
             <div class="altpost-modal-dialog" role="document">
                 <button type="button" class="altpost-modal-close" data-close="1" aria-label="<?php esc_attr_e( 'Close', 'altpost' ); ?>">&times;</button>
                 <h2 id="altpost-summary-title"><?php esc_html_e( 'Attachment Summary', 'altpost' ); ?></h2>
                 <div class="altpost-modal-body" id="altpost-summary-body">
                     <p class="description"><?php esc_html_e( 'Loading…', 'altpost' ); ?></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Post-batch win moment -->
+        <div class="altpost-modal" id="altpost-win-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="altpost-win-title">
+            <div class="altpost-modal-backdrop" data-close="1"></div>
+            <div class="altpost-modal-dialog altpost-modal-dialog--compact" role="document">
+                <button type="button" class="altpost-modal-close" data-close="1" aria-label="<?php esc_attr_e( 'Close', 'altpost' ); ?>">&times;</button>
+                <h2 id="altpost-win-title"><?php esc_html_e( 'Batch complete', 'altpost' ); ?></h2>
+                <div class="altpost-modal-body">
+                    <p id="altpost-win-message"></p>
+                    <p class="description" id="altpost-win-sub"></p>
+                    <p>
+                        <a class="button button-primary" id="altpost-win-review" href="https://wordpress.org/support/plugin/altpost/reviews/?rate=5#new-post" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Leave a quick review', 'altpost' ); ?></a>
+                        <button type="button" class="button" data-close="1"><?php esc_html_e( 'Keep going', 'altpost' ); ?></button>
+                    </p>
                 </div>
             </div>
         </div>
@@ -1508,7 +1530,7 @@ class ALTPOST_Admin {
                 </div>
                 <div class="altpost-modal-actions">
                     <button type="button" class="button" data-close="1" id="altpost-overwrite-cancel"><?php esc_html_e( 'Cancel', 'altpost' ); ?></button>
-                    <button type="button" class="button button-primary" id="altpost-overwrite-enable"><?php esc_html_e( 'Enable overwrite & continue', 'altpost' ); ?></button>
+                    <button type="button" class="button button-primary" id="altpost-overwrite-enable"><?php esc_html_e( 'Overwrite for this batch', 'altpost' ); ?></button>
                 </div>
             </div>
         </div>
@@ -2551,7 +2573,7 @@ class ALTPOST_Admin {
     }
 
     /**
-     * Turn on Settings → Overwrite Existing so Batch Runner can regenerate alts.
+     * Enable overwrite for the current batch only (does not flip Settings permanently).
      */
     public function ajax_enable_overwrite() {
         $this->verify();
@@ -2559,14 +2581,13 @@ class ALTPOST_Admin {
             wp_send_json_error( [ 'message' => __( 'You do not have permission to change settings.', 'altpost' ) ] );
         }
 
-        $opts = get_option( ALTPOST_OPTIONS_KEY, [] );
-        if ( ! is_array( $opts ) ) {
-            $opts = [];
-        }
-        $opts['overwrite'] = 1;
-        update_option( ALTPOST_OPTIONS_KEY, $opts, false );
+        ALTPOST_Runner::enable_batch_overwrite();
 
-        wp_send_json_success( [ 'overwrite' => true ] );
+        wp_send_json_success( [
+            'overwrite' => true,
+            'oneshot'   => true,
+            'message'   => __( 'Overwrite enabled for this batch only. Settings were not changed.', 'altpost' ),
+        ] );
     }
 
     public function ajax_undo_batch() {
@@ -3041,6 +3062,7 @@ class ALTPOST_Admin {
         delete_transient( ALTPOST_Runner::PAUSE_KEY );
         delete_transient( ALTPOST_Runner::QUEUE_KEY );
         delete_transient( ALTPOST_Runner::LOCK_KEY );
+        ALTPOST_Runner::clear_batch_overwrite();
         delete_option( ALTPOST_Runner::TOTALS_KEY );
         wp_send_json_success( [ 'stopped' => true ] );
     }
@@ -3068,7 +3090,7 @@ class ALTPOST_Admin {
             wp_send_json_error( [ 'message' => __( 'Monthly quota reached.', 'altpost' ) ] );
         }
 
-        $r  = ALTPOST_Runner::process_single( $id, true );
+        $r = ALTPOST_Runner::process_single( $id, true, '', true );
 
         if ( is_wp_error( $r ) ) {
             wp_send_json_error( [ 'message' => $r->get_error_message() ] );
@@ -3260,7 +3282,7 @@ class ALTPOST_Admin {
             wp_send_json_error( [ 'message' => __( 'Monthly quota reached.', 'altpost' ) ] );
         }
 
-        $r = ALTPOST_Runner::process_single( $id, true );
+        $r = ALTPOST_Runner::process_single( $id, true, '', true );
 
         if ( is_wp_error( $r ) ) {
             wp_send_json_error( [ 'message' => $r->get_error_message() ] );
@@ -3312,7 +3334,109 @@ class ALTPOST_Admin {
             'edit_url'     => admin_url( 'post.php?post=' . $id . '&action=edit' ),
             'current'      => $current,
             'previous'     => $previous,
+            'decorative'   => class_exists( 'ALTPOST_Health' ) && ALTPOST_Health::is_decorative( $id ),
             'generated_at' => $generated_at ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $generated_at ) : '',
+        ] );
+    }
+
+    /**
+     * Toggle decorative (intentional empty alt) flag on an attachment.
+     */
+    public function ajax_toggle_decorative() {
+        $this->verify();
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify().
+        $id         = isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0;
+        $decorative = ! empty( $_POST['decorative'] );
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
+        $this->verify_attachment( $id );
+
+        if ( ! ALTPOST_Health::set_decorative( $id, $decorative ) ) {
+            wp_send_json_error( [ 'message' => __( 'Could not update decorative flag.', 'altpost' ) ] );
+        }
+
+        wp_send_json_success( [
+            'id'         => $id,
+            'decorative' => ALTPOST_Health::is_decorative( $id ),
+            'alt'        => (string) get_post_meta( $id, '_wp_attachment_image_alt', true ),
+        ] );
+    }
+
+    /**
+     * Refresh Managed credit/quota cache (Settings button).
+     */
+    public function ajax_refresh_credits() {
+        $this->verify();
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => 'forbidden' ] );
+        }
+
+        delete_transient( 'altpost_managed_quota' );
+        delete_option( 'altpost_credits_cache' );
+
+        // Dry-run against Managed when a license is present; free tier uses site URL metering.
+        $key = '';
+        if ( method_exists( 'ALTPOST_Managed', 'bearer_token' ) ) {
+            $key = ALTPOST_Managed::bearer_token();
+        }
+        if ( '' !== $key ) {
+            ALTPOST_Managed::verify_license( $key );
+        }
+
+        $info = ALTPOST_Managed::get_quota_info();
+        $used = ALTPOST_License::monthly_usage();
+        $limit = ALTPOST_License::monthly_quota();
+
+        wp_send_json_success( [
+            'quota' => $info,
+            'used'  => $used,
+            'limit' => $limit,
+            'plan'  => ALTPOST_License::get_plan(),
+            'label' => sprintf(
+                /* translators: 1: used, 2: limit */
+                __( 'Used %1$s of %2$s credits this month.', 'altpost' ),
+                number_format_i18n( $used ),
+                number_format_i18n( max( 0, (int) $limit ) )
+            ),
+        ] );
+    }
+
+    /**
+     * Post-batch win payload: refreshed Health Score + soft review CTA eligibility.
+     */
+    public function ajax_batch_win() {
+        $this->verify();
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => 'forbidden' ] );
+        }
+
+        $before = isset( $_POST['before_score'] ) ? (int) $_POST['before_score'] : -1; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+        $score  = ALTPOST_Health::get_score( true );
+        $after  = (int) ( $score['score'] ?? 0 );
+        $delta  = ( $before >= 0 ) ? ( $after - $before ) : 0;
+
+        $user_id   = get_current_user_id();
+        $dismissed = (int) get_user_meta( $user_id, 'altpost_review_dismissed', true );
+        $later     = (int) get_user_meta( $user_id, 'altpost_review_later', true );
+        $show_review = ! $dismissed && ( ! $later || $later <= time() );
+
+        wp_send_json_success( [
+            'before'      => $before,
+            'after'       => $after,
+            'delta'       => $delta,
+            'missing'     => (int) ( $score['issues']['missing']['count'] ?? 0 ),
+            'show_review' => $show_review,
+            'message'     => $delta > 0
+                ? sprintf(
+                    /* translators: 1: score before, 2: score after */
+                    __( 'Health Score improved from %1$d to %2$d.', 'altpost' ),
+                    $before,
+                    $after
+                )
+                : sprintf(
+                    /* translators: %d: current health score */
+                    __( 'Batch finished. Health Score is %d/100.', 'altpost' ),
+                    $after
+                ),
         ] );
     }
 

@@ -47,6 +47,10 @@ $altpost_meta_keys = [
     '_altpost_prev_caption',
     '_altpost_prev_description',
     '_altpost_generated_at',
+    '_altpost_decorative',
+    '_altpost_prev_filename',
+    '_altpost_renamed_file',
+    '_altpost_renamed_at',
 ];
 
 foreach ( $altpost_meta_keys as $altpost_meta_key ) {

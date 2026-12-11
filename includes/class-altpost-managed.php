@@ -106,16 +106,25 @@ class ALTPOST_Managed {
     /**
      * Core vision request with optional client-side response cache.
      *
+     * Pass `$args['force'] = true` (re-run / media regenerate) to bypass and
+     * clear the cached response so users get a fresh AI result.
+     *
      * @return array|WP_Error  Normalised success payload.
      */
     public static function generate( $image_url, array $args ) {
         $cache_key = self::cache_key( $image_url, $args );
-        $cached    = get_transient( $cache_key );
-        if ( is_array( $cached ) && ! empty( $cached['alt'] ) ) {
-            if ( ! empty( $cached['request_id'] ) && 0 === strpos( (string) $cached['request_id'], 'mock_' ) ) {
-                delete_transient( $cache_key );
-            } else {
-                return $cached;
+        $force     = ! empty( $args['force'] );
+
+        if ( $force ) {
+            delete_transient( $cache_key );
+        } else {
+            $cached = get_transient( $cache_key );
+            if ( is_array( $cached ) && ! empty( $cached['alt'] ) ) {
+                if ( ! empty( $cached['request_id'] ) && 0 === strpos( (string) $cached['request_id'], 'mock_' ) ) {
+                    delete_transient( $cache_key );
+                } else {
+                    return $cached;
+                }
             }
         }
 
@@ -461,35 +470,34 @@ class ALTPOST_Managed {
         return new WP_Error( 'registration_failed', $message );
     }
 
-    private static function remote_post_with_retry( $url, array $args, $max = 3 ) {
+    /**
+     * POST with a single immediate network retry. Never sleeps — AJAX ticks
+     * have a ~20s budget; rate-limit / 5xx responses are returned so the
+     * client can back off via `retry_after` instead of blocking PHP.
+     *
+     * @param string $url  Endpoint.
+     * @param array  $args wp_remote_post args.
+     * @param int    $max  Max attempts for transport failures (default 2).
+     * @return array|WP_Error
+     */
+    private static function remote_post_with_retry( $url, array $args, $max = 2 ) {
+        $max     = max( 1, (int) $max );
         $attempt = 0;
+        $resp    = null;
+
         while ( $attempt < $max ) {
+            $attempt++;
             $resp = wp_remote_post( $url, $args );
-            if ( is_wp_error( $resp ) ) {
-                $attempt++;
-                if ( $attempt >= $max ) {
-                    return $resp;
-                }
-                sleep( min( 4, $attempt * 2 ) );
-                continue;
+            if ( ! is_wp_error( $resp ) ) {
+                return $resp;
             }
-
-            $code = (int) wp_remote_retrieve_response_code( $resp );
-            if ( in_array( $code, [ 429, 500, 503 ], true ) ) {
-                $body = json_decode( wp_remote_retrieve_body( $resp ), true );
-                if ( is_array( $body ) && empty( $body['retryable'] ) && 429 !== $code ) {
-                    return $resp;
-                }
-                $attempt++;
-                $wait = is_array( $body ) && ! empty( $body['retry_after'] ) ? (int) $body['retry_after'] : min( 4, $attempt * 2 );
-                sleep( min( 60, max( 1, $wait ) ) );
-                continue;
+            // Transport failure only: one immediate retry, no sleep.
+            if ( $attempt >= $max ) {
+                return $resp;
             }
-
-            return $resp;
         }
 
-        return wp_remote_post( $url, $args );
+        return is_wp_error( $resp ) ? $resp : wp_remote_post( $url, $args );
     }
 
     /* ================================================================

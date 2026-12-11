@@ -31,6 +31,113 @@ jQuery(function ($) {
     // Maximum rows we keep in the DOM. Anything older is dropped so long
     // runs can't balloon the page memory.
     var MAX_DOM_ROWS = 200;
+    var batchScoreBefore = -1;
+
+    function showBatchWinModal() {
+        var $modal = $('#altpost-win-modal');
+        if (!$modal.length) {
+            return;
+        }
+        $.post(ALTPOST.ajax, {
+            action: 'altpost_batch_win',
+            nonce: ALTPOST.nonce,
+            before_score: batchScoreBefore
+        }).done(function (resp) {
+            if (!resp || !resp.success || !resp.data) {
+                return;
+            }
+            var d = resp.data;
+            $('#altpost-win-message').text(d.message || 'Batch finished.');
+            var sub = '';
+            if (typeof d.missing === 'number') {
+                sub = d.missing > 0
+                    ? (d.missing + ' images still missing alt text.')
+                    : 'No missing alt text remaining in the scored library.';
+            }
+            $('#altpost-win-sub').text(sub);
+            if (d.show_review) {
+                $('#altpost-win-review').show();
+            } else {
+                $('#altpost-win-review').hide();
+            }
+            if (typeof d.after === 'number') {
+                $('#altpost-health-panel').attr('data-score', d.after);
+                $('#altpost-health-score-text').text(String(d.after));
+            }
+            $modal.attr('aria-hidden', 'false').addClass('is-open');
+            $modal.find('.altpost-modal-close').trigger('focus');
+        });
+    }
+
+    $(document).on('click', '#altpost-win-modal [data-close="1"]', function (e) {
+        e.preventDefault();
+        $('#altpost-win-modal').attr('aria-hidden', 'true').removeClass('is-open');
+    });
+
+    $(document).on('click', '.altpost-decorative', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $btn = $(this);
+        var id = parseInt($btn.data('id'), 10);
+        if (!id) { return; }
+        var currently = String($btn.data('decorative') || '0') === '1';
+        var next = currently ? 0 : 1;
+        $btn.prop('disabled', true);
+        $.post(ALTPOST.ajax, {
+            action: 'altpost_toggle_decorative',
+            nonce: ALTPOST.nonce,
+            id: id,
+            decorative: next
+        }).done(function (resp) {
+            $btn.prop('disabled', false);
+            if (!resp || !resp.success) {
+                window.alert((resp && resp.data && resp.data.message) || 'Could not update decorative flag.');
+                return;
+            }
+            var on = !!(resp.data && resp.data.decorative);
+            $btn.data('decorative', on ? '1' : '0');
+            $btn.text(on ? 'Unmark decorative' : ( $btn.closest('#altpost-summary-body').length ? 'Mark decorative' : 'Decorative' ));
+            if (on) {
+                $('tr[data-id="' + id + '"] .altpost-alt').text('');
+            }
+            if ($('#altpost-summary-modal').hasClass('is-open')) {
+                openSummaryModal(id);
+            }
+        }).fail(function () {
+            $btn.prop('disabled', false);
+            window.alert('Network error updating decorative flag.');
+        });
+    });
+
+    $('#altpost-refresh-credits').on('click', function (e) {
+        e.preventDefault();
+        var $btn = $(this);
+        var $status = $('#altpost-refresh-credits-status');
+        $btn.prop('disabled', true);
+        $status.text('Refreshing…');
+        $.post(ALTPOST.ajax, {
+            action: 'altpost_refresh_credits',
+            nonce: ALTPOST.nonce
+        }).done(function (resp) {
+            $btn.prop('disabled', false);
+            if (!resp || !resp.success) {
+                $status.text((resp && resp.data && resp.data.message) || 'Could not refresh credits.');
+                return;
+            }
+            $status.text(resp.data.label || 'Credits refreshed.');
+            if (resp.data.quota && typeof applyQuota === 'function') {
+                applyQuota({
+                    used: resp.data.used,
+                    limit: resp.data.limit,
+                    remaining: resp.data.quota.credits_remaining,
+                    plan: resp.data.plan
+                });
+            }
+        }).fail(function () {
+            $btn.prop('disabled', false);
+            $status.text('Network error.');
+        });
+    });
 
     function rowHtml(r) {
         var statusText  = r.status || '';
@@ -44,13 +151,14 @@ jQuery(function ($) {
 
         return '<tr data-id="' + r.id + '" data-lang="' + escapeHtml(lang) + '" data-status="' + escapeHtml(statusText) + '" data-search="' + escapeHtml(searchBlob) + '">' +
             '<td class="altpost-thumb">' + thumb + '</td>' +
-            '<td>#' + r.id + '</td>' +
+            '<td class="altpost-id-cell">#' + r.id + '</td>' +
             '<td class="altpost-lang">' + escapeHtml(lang || '—') + '</td>' +
-            '<td><div class="altpost-alt" contenteditable="true">' + escapeHtml(alt) + '</div></td>' +
+            '<td><div class="altpost-alt" contenteditable="true" role="textbox" aria-label="Alt text for attachment ' + r.id + '">' + escapeHtml(alt) + '</div></td>' +
             '<td><span class="' + statusClass + '">' + escapeHtml(statusText) + '</span></td>' +
             '<td>' +
-                '<button class="button altpost-rerun" data-id="' + r.id + '">Re-run</button> ' +
-                '<button class="button altpost-rollback" data-id="' + r.id + '" data-lang="' + escapeHtml(lang) + '">Rollback</button>' +
+                '<button type="button" class="button altpost-rerun" data-id="' + r.id + '">Re-run</button> ' +
+                '<button type="button" class="button altpost-rollback" data-id="' + r.id + '" data-lang="' + escapeHtml(lang) + '">Rollback</button> ' +
+                '<button type="button" class="button altpost-decorative" data-id="' + r.id + '" title="Mark as decorative (empty alt)">Decorative</button>' +
             '</td>' +
         '</tr>';
     }
@@ -166,8 +274,14 @@ jQuery(function ($) {
             html += '      <div class="altpost-summary-when">Generated: ' + escapeHtml(d.generated_at) + '</div>';
         }
         html += '      <div style="margin-top:10px;">';
-        html += '        <a href="' + escapeHtml(d.edit_url || '#') + '" target="_blank" class="button button-small">Edit attachment</a>';
+        html += '        <a href="' + escapeHtml(d.edit_url || '#') + '" target="_blank" class="button button-small">Edit attachment</a> ';
+        html += '        <button type="button" class="button button-small altpost-decorative" data-id="' + d.id + '" data-decorative="' + (d.decorative ? '1' : '0') + '">';
+        html += d.decorative ? 'Unmark decorative' : 'Mark decorative';
+        html += '        </button>';
         html += '      </div>';
+        if (d.decorative) {
+            html += '      <p class="description">Marked decorative — skipped by Batch Runner (WCAG empty alt).</p>';
+        }
         html += '    </div>';
         html += '  </div>';
         html += '  <div class="altpost-summary-fields">';
@@ -179,6 +293,7 @@ jQuery(function ($) {
         html += '</div>';
 
         $('#altpost-summary-body').html(html);
+        $('#altpost-summary-modal .altpost-modal-close').trigger('focus');
     }
 
     function closeSummaryModal() {
@@ -186,7 +301,7 @@ jQuery(function ($) {
     }
 
     // Click thumbnail or ID cell in the results table to open summary.
-    $(document).on('click', '#altpost-results td.altpost-thumb, #altpost-results td:nth-child(2)', function (e) {
+    $(document).on('click', '#altpost-results td.altpost-thumb, #altpost-results td.altpost-id-cell', function (e) {
         // Don't fire when clicking inside the contenteditable alt cell.
         if ($(e.target).closest('.altpost-alt').length) return;
 
@@ -214,8 +329,14 @@ jQuery(function ($) {
     });
 
     $(document).on('keydown', function (e) {
-        if (e.key === 'Escape' && $('#altpost-summary-modal').hasClass('is-open')) {
+        if (e.key !== 'Escape') {
+            return;
+        }
+        if ($('#altpost-summary-modal').hasClass('is-open')) {
             closeSummaryModal();
+        }
+        if ($('#altpost-win-modal').hasClass('is-open')) {
+            $('#altpost-win-modal').attr('aria-hidden', 'true').removeClass('is-open');
         }
     });
 
@@ -891,6 +1012,7 @@ jQuery(function ($) {
                 setStatus($('#altpost-run-status'), ALTPOST.i18n.done, 'is-ok');
                 updateQueueHint();
                 loadQueue(1, true);
+                showBatchWinModal();
                 return;
             }
 
@@ -951,6 +1073,10 @@ jQuery(function ($) {
         // stale queue server-side and rebuilds with the selected IDs.
         freshRun = true;
         pendingIds = selectedIdList();
+        batchScoreBefore = parseInt($('#altpost-health-panel').attr('data-score'), 10);
+        if (isNaN(batchScoreBefore)) {
+            batchScoreBefore = -1;
+        }
         updateQueueHint();
         step();
     });
@@ -1051,11 +1177,17 @@ jQuery(function ($) {
                 id:     id,
                 lang:   lang,
                 alt:    val
-            }, function (resp) {
+            }).done(function (resp) {
                 if (resp && resp.success) {
                     $cell.addClass('altpost-saved');
                     setTimeout(function () { $cell.removeClass('altpost-saved'); }, 900);
+                } else {
+                    $cell.addClass('altpost-save-error');
+                    setTimeout(function () { $cell.removeClass('altpost-save-error'); }, 1500);
                 }
+            }).fail(function () {
+                $cell.addClass('altpost-save-error');
+                setTimeout(function () { $cell.removeClass('altpost-save-error'); }, 1500);
             });
         }, 500);
     });

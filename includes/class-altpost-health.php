@@ -12,6 +12,8 @@ class ALTPOST_Health {
 	const TRANSIENT_KEY = 'altpost_health_score';
 	const CACHE_TTL     = 12 * HOUR_IN_SECONDS;
 	const PAGE_SIZE     = 500;
+	/** Cap cached IDs per issue to keep the transient small on large libraries. */
+	const MAX_ISSUE_IDS = 250;
 
 	/**
 	 * Issue type slugs used in UI filters and AJAX.
@@ -193,9 +195,11 @@ class ALTPOST_Health {
 		}
 
 		foreach ( $issues as $type => $data ) {
-			$unique                      = array_values( array_unique( array_map( 'absint', $data['ids'] ) ) );
-			$issues[ $type ]['ids']      = $unique;
-			$issues[ $type ]['count']    = count( $unique );
+			$unique                   = array_values( array_unique( array_map( 'absint', $data['ids'] ) ) );
+			$issues[ $type ]['count'] = count( $unique );
+			// Keep accurate counts; only sample IDs for queue deep-links.
+			$issues[ $type ]['ids']   = array_slice( $unique, 0, self::MAX_ISSUE_IDS );
+			$issues[ $type ]['truncated'] = count( $unique ) > self::MAX_ISSUE_IDS;
 		}
 
 		$coverage = ( $scored > 0 ) ? ( ( $with_alt / $scored ) * 100 ) : 100.0;
@@ -234,6 +238,29 @@ class ALTPOST_Health {
 	 */
 	public static function is_decorative( $attachment_id ) {
 		return (bool) get_post_meta( (int) $attachment_id, '_altpost_decorative', true );
+	}
+
+	/**
+	 * Mark / unmark an attachment as decorative (intentional empty alt, WCAG).
+	 *
+	 * @param int  $attachment_id Attachment ID.
+	 * @param bool $decorative    True to mark decorative.
+	 * @return bool
+	 */
+	public static function set_decorative( $attachment_id, $decorative ) {
+		$attachment_id = (int) $attachment_id;
+		if ( $attachment_id <= 0 || ! wp_attachment_is_image( $attachment_id ) ) {
+			return false;
+		}
+		if ( $decorative ) {
+			update_post_meta( $attachment_id, '_altpost_decorative', 1 );
+			// Decorative images should have empty alt.
+			update_post_meta( $attachment_id, '_wp_attachment_image_alt', '' );
+		} else {
+			delete_post_meta( $attachment_id, '_altpost_decorative' );
+		}
+		self::clear_cache();
+		return true;
 	}
 
 	/**

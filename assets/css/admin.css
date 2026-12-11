@@ -825,8 +825,9 @@ button.altpost-badge {
 #altpost-results td.altpost-thumb { cursor: pointer; }
 #altpost-results td.altpost-thumb img:hover,
 #altpost-results td.altpost-thumb:hover img { outline: 2px solid #2271b1; outline-offset: 1px; }
-#altpost-results td:nth-child(2) { cursor: pointer; color: #2271b1; }
-#altpost-results td:nth-child(2):hover { text-decoration: underline; }
+#altpost-results td.altpost-id-cell { cursor: pointer; color: #2271b1; }
+#altpost-results td.altpost-id-cell:hover { text-decoration: underline; }
+.altpost-alt.altpost-save-error { outline: 2px solid #d63638; }
 
 /* ─── Queue picker ──────────────────────────────────────── */
 .altpost-queue-hint {
