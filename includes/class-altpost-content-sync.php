@@ -431,18 +431,26 @@ class ALTPOST_Content_Sync {
 				if ( false !== strpos( $tag, $class_needle ) ) {
 					$hit = true;
 				} else {
+					// Only match against src/srcset values — never alt/title/etc.
+					$src_blob = '';
+					if ( preg_match_all( '/\b(?:src|srcset)=(["\'])(.*?)\1/i', $tag, $sm, PREG_SET_ORDER ) ) {
+						foreach ( $sm as $srow ) {
+							$src_blob .= ' ' . $srow[2];
+						}
+					}
 					foreach ( $urls as $url ) {
-						if ( $url && false !== strpos( $tag, $url ) ) {
+						if ( $url && $src_blob && false !== strpos( $src_blob, $url ) ) {
 							$hit = true;
 							break;
 						}
 						$path = wp_parse_url( $url, PHP_URL_PATH );
 						$base = $path ? wp_basename( $path ) : '';
-						// Basename must be a path/file token, not a substring of another filename
-						// (e.g. photo.jpg must not match photo.jpg.webp or my-photo.jpg).
-						if ( $base && preg_match(
-							'/(?:^|["\'=\/\s])' . preg_quote( $base, '/' ) . '(?:["\'?\s#]|$)/i',
-							$tag
+						// Basename must be a path/file token in src/srcset, not a substring
+						// of another filename (e.g. photo.jpg vs photo.jpg.webp / my-photo.jpg).
+						// Allow comma so srcset candidates ending before ", 2x" still match.
+						if ( $base && $src_blob && preg_match(
+							'/(?:^|["\'=\/\s,])' . preg_quote( $base, '/' ) . '(?:["\'?\s,#]|$)/i',
+							$src_blob
 						) ) {
 							$hit = true;
 							break;

@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.7.2
+Stable tag: 7.7.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -116,6 +116,12 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.7.3 =
+* Fix: Start locks before overwrite re-arm (no double-start race)
+* Fix: failed overwrite re-arm aborts the run instead of starting without overwrite
+* Fix: failed batches clear the client oneshot overwrite flag
+* Fix: content sync basename matching only inspects src/srcset (and allows srcset commas)
 
 = 7.7.2 =
 * Fix: free-tier Refresh credits no longer resets usage to zero
@@ -270,6 +276,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.7.3 =
+Safer overwrite Start re-arm and stricter content-sync src/srcset matching.
 
 = 7.7.2 =
 Fixes free-tier credit refresh, overwrite restart, decorative selection, content sync matching, and encoded redirects.

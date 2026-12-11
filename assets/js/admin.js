@@ -971,6 +971,7 @@ jQuery(function ($) {
         }).done(function (resp) {
             if (!resp || !resp.success) {
                 running = false;
+                resetOneshotOverwriteFlag();
                 var msg = (resp && resp.data && resp.data.message) ? resp.data.message : ALTPOST.i18n.failed;
                 setStatus($('#altpost-run-status'), msg, 'is-error');
                 updateQueueHint();
@@ -1052,6 +1053,7 @@ jQuery(function ($) {
             running = false;
             stepRetries = 0;
             pendingIds = null;
+            resetOneshotOverwriteFlag();
             setStatus($('#altpost-run-status'), ALTPOST.i18n.failed, 'is-error');
             updateQueueHint();
         });
@@ -1103,11 +1105,31 @@ jQuery(function ($) {
         // Start always opens a fresh batch, which consumes the server oneshot.
         // Re-arm it when the client still expects overwrite from the modal.
         if (ALTPOST.overwrite && !ALTPOST.overwrite_setting) {
+            // Lock Start immediately so a second click cannot race the re-arm AJAX.
+            running = true;
+            setStatus($('#altpost-run-status'), (ALTPOST.i18n && ALTPOST.i18n.overwrite_enabling) || 'Enabling overwrite…');
             $.post(ALTPOST.ajax, {
                 action: 'altpost_enable_overwrite',
                 nonce: ALTPOST.nonce
-            }).always(function () {
+            }).done(function (resp) {
+                if (!resp || !resp.success) {
+                    running = false;
+                    resetOneshotOverwriteFlag();
+                    var fail = (resp && resp.data && resp.data.message)
+                        ? resp.data.message
+                        : ((ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.');
+                    setStatus($('#altpost-run-status'), fail, 'is-error');
+                    return;
+                }
                 beginFreshRun();
+            }).fail(function () {
+                running = false;
+                resetOneshotOverwriteFlag();
+                setStatus(
+                    $('#altpost-run-status'),
+                    (ALTPOST.i18n && ALTPOST.i18n.overwrite_failed) || 'Could not enable overwrite. Try Settings.',
+                    'is-error'
+                );
             });
             return;
         }
