@@ -3,7 +3,7 @@
  * Plugin Name: AltPost – Free AI Alt Text, No API Keys
  * Plugin URI:  https://a63.ai/altpost
  * Description: Fix missing image alt text in bulk — AI vision, no API keys, free tier included. (WordPress.org free edition)
- * Version:     7.6.5
+ * Version:     7.6.6
  * Author:      A63 Digital Limited
  * Author URI:  https://a63digital.com/
  * License:     GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/includes/edition.php';
 require_once __DIR__ . '/includes/class-altpost-edition.php';
 
-define( 'ALTPOST_VERSION', '7.6.5' );
+define( 'ALTPOST_VERSION', '7.6.6' );
 define( 'ALTPOST_FILE', __FILE__ );
 define( 'ALTPOST_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ALTPOST_URL', plugin_dir_url( __FILE__ ) );
@@ -381,12 +381,9 @@ register_activation_hook( __FILE__, function () {
     require_once ALTPOST_PATH . 'includes/class-altpost-history.php';
     ALTPOST_History::install();
 
-    if ( ! get_option( 'altpost_activated_at' ) ) {
-        update_option( 'altpost_activated_at', time(), false );
-    }
-    if ( '' === get_option( 'altpost_success_count', '' ) ) {
-        update_option( 'altpost_success_count', 0, false );
-    }
+    // Backfill success count from existing `_altpost_generated_at` meta when unset.
+    // Do not seed 0 here — that would block the upgrade/backfill path on reactivate.
+    altpost_ensure_review_tracking();
 
     altpost_maybe_upgrade();
 } );
