@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.6.0
+Stable tag: 7.6.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -123,6 +123,11 @@ Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--d
 
 == Changelog ==
 
+= 7.6.1 =
+* Fix: keep selected images on first-batch network retry (freshRun)
+* Fix: setup wizard done-step shows checkmark instead of digit+check
+* Fix: honor prefers-reduced-motion on modal dialogs
+
 = 7.6.0 =
 * UI: refreshed AltPost admin screens — brand header, health panel, cards, nav, and primary actions
 * UI: clearer hierarchy, softer surfaces, and light motion while keeping the AltPost blue/green brand
@@ -216,6 +221,9 @@ Yes: `wp altpost scan`, `wp altpost generate` (`--limit`, `--missing-only`, `--d
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.6.1 =
+Batch runner retry and small admin UI polish fixes.
 
 = 7.6.0 =
 Admin UI refresh for a clearer, more sales-ready AltPost experience on WordPress 7.2.

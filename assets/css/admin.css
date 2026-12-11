@@ -1,6 +1,6 @@
 /**
  * AltPost — Admin styles.
- * UI refresh 7.6: clearer hierarchy, brand atmosphere, intentional motion.
+ * UI refresh 7.6.1: clearer hierarchy, brand atmosphere, intentional motion.
  */
 
 :root {
@@ -1120,9 +1120,22 @@ a.altpost-plan-cta:hover {
     color: #fff;
     box-shadow: 0 4px 12px rgba(29, 96, 228, 0.28);
 }
-.altpost-setup-step.is-done .num { background: var(--altpost-green); color: #fff; }
-.altpost-setup-step.is-done .num::before { content: '✓'; }
-.altpost-setup-step.is-done .num { font-size: 14px; }
+.altpost-setup-step.is-done .num {
+    background: var(--altpost-green);
+    color: transparent;
+    font-size: 0;
+    position: relative;
+}
+.altpost-setup-step.is-done .num::before {
+    content: '✓';
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 14px;
+}
 
 .altpost-setup-providers { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 20px; }
 .altpost-setup-provider-card { display: block; background: #fff; border: 2px solid #e1e4e8; border-radius: 10px; padding: 18px 20px; cursor: pointer; transition: all .15s; position: relative; }
@@ -1433,7 +1446,9 @@ a.altpost-plan-cta:hover {
 @media (prefers-reduced-motion: reduce) {
     .altpost-wrap *,
     .altpost-wrap *::before,
-    .altpost-wrap *::after {
+    .altpost-wrap *::after,
+    .altpost-modal-dialog,
+    .altpost-modal-dialog * {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;

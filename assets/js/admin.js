@@ -829,11 +829,6 @@ jQuery(function ($) {
             // but slow networks / OpenAI tail latencies need headroom.
             timeout: 90000,
             data: payload
-        }).always(function () {
-            // Only the FIRST tick of a Run selected is "fresh" — clear immediately
-            // so subsequent ticks (or retries on the same tick) don't re-wipe
-            // the queue mid-run.
-            freshRun = false;
         }).done(function (resp) {
             if (!resp || !resp.success) {
                 running = false;
@@ -842,6 +837,11 @@ jQuery(function ($) {
                 updateQueueHint();
                 return;
             }
+
+            // Clear "fresh" only after the first successful tick so a network
+            // retry can still send the selected ids. Later ticks must not
+            // re-wipe the queue.
+            freshRun = false;
 
             // Successful round-trip — clear the retry counter.
             stepRetries = 0;
