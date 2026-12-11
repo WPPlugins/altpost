@@ -67,9 +67,9 @@ delete_option( 'altpost_success_count_repaired' );
 delete_option( 'altpost_has_generated' );
 delete_option( 'altpost_has_generated_checked' );
 
-// Review-nudge user meta.
+// Setup / review notice user meta.
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- uninstall cleanup.
-$wpdb->query( "DELETE FROM {$wpdb->usermeta} WHERE meta_key IN ('altpost_review_dismissed','altpost_review_later')" );
+$wpdb->query( "DELETE FROM {$wpdb->usermeta} WHERE meta_key IN ('altpost_setup_dismissed','altpost_review_dismissed','altpost_review_later')" );
 
 // Drop history table.
 require_once dirname( __FILE__ ) . '/includes/class-altpost-history.php';

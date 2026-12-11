@@ -1535,6 +1535,11 @@ class ALTPOST_Admin {
             return;
         }
 
+        // Per-user dismiss (AJAX stores altpost_setup_dismissed user meta).
+        if ( (int) get_user_meta( get_current_user_id(), 'altpost_setup_dismissed', true ) ) {
+            return;
+        }
+
         // Skip once setup is complete — paid license or free registration.
         if ( ( defined( 'ALTPOST_DEV_MODE' ) && ALTPOST_DEV_MODE )
             || ALTPOST_License::is_setup_complete() ) {
@@ -1559,7 +1564,8 @@ class ALTPOST_Admin {
         if ( ! current_user_can( 'manage_options' ) ) {
             return;
         }
-        if ( get_option( 'altpost_setup_notice_dismissed' ) ) {
+        // Must match the user meta key written by ajax_dismiss_setup_notice().
+        if ( (int) get_user_meta( get_current_user_id(), 'altpost_setup_dismissed', true ) ) {
             return;
         }
         $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;

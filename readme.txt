@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.6.9
+Stable tag: 7.6.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -114,6 +114,9 @@ JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.6.10 =
+* Fix: setup welcome notice dismiss now persists (reads the same per-user meta the AJAX handler writes)
 
 = 7.6.9 =
 * Fix: review nudge uses a boolean has-generated flag (no fragile success counter races)
@@ -238,6 +241,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.6.10 =
+Setup notice dismiss sticks per user.
 
 = 7.6.9 =
 More reliable review reminder tracking after successful alt generation.
