@@ -3,7 +3,7 @@
  * Plugin Name: AltPost – Free AI Alt Text, No API Keys
  * Plugin URI:  https://a63.ai/altpost
  * Description: Fix missing image alt text in bulk — AI vision, no API keys, free tier included. (WordPress.org free edition)
- * Version:     7.6.8
+ * Version:     7.6.9
  * Author:      A63 Digital Limited
  * Author URI:  https://a63digital.com/
  * License:     GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/includes/edition.php';
 require_once __DIR__ . '/includes/class-altpost-edition.php';
 
-define( 'ALTPOST_VERSION', '7.6.8' );
+define( 'ALTPOST_VERSION', '7.6.9' );
 define( 'ALTPOST_FILE', __FILE__ );
 define( 'ALTPOST_PATH', plugin_dir_path( __FILE__ ) );
 define( 'ALTPOST_URL', plugin_dir_url( __FILE__ ) );
@@ -312,49 +312,61 @@ function altpost_maybe_upgrade() {
 }
 
 /**
- * Ensure activation timestamp and success counter exist.
+ * Ensure activation timestamp exists and migrate legacy success counters
+ * into a boolean "has generated" flag for the review nudge.
  *
- * Sticky zeros from 7.6.5 are repaired once (flagged via altpost_success_count_repaired).
- * After the COUNT query, the option is re-read so a concurrent increment is not overwritten.
+ * Uses a one-shot EXISTS probe (not a counter) so sticky zeros / races cannot
+ * seal an incorrect count. DB errors leave the probe unset so it can retry.
  */
 function altpost_ensure_review_tracking() {
     if ( ! get_option( 'altpost_activated_at' ) ) {
         update_option( 'altpost_activated_at', time(), false );
     }
 
-    $raw           = get_option( 'altpost_success_count', '' );
-    $needs_init    = ( '' === $raw );
-    $needs_repair  = ( ! $needs_init && 0 === (int) $raw && ! get_option( 'altpost_success_count_repaired' ) );
+    // Legacy counter from 7.6.5–7.6.9 → boolean.
+    $legacy = (int) get_option( 'altpost_success_count', 0 );
+    if ( $legacy > 0 ) {
+        update_option( 'altpost_has_generated', 1, false );
+    }
 
-    if ( ! $needs_init && ! $needs_repair ) {
+    if ( get_option( 'altpost_has_generated' ) || get_option( 'altpost_has_generated_checked' ) ) {
         return;
     }
 
     global $wpdb;
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-shot backfill/repair for review nudge.
-    $n = (int) $wpdb->get_var(
-        "SELECT COUNT(DISTINCT post_id) FROM {$wpdb->postmeta} WHERE meta_key = '_altpost_generated_at'"
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-shot EXISTS probe for review nudge.
+    $found = $wpdb->get_var(
+        "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_altpost_generated_at' LIMIT 1"
     );
 
-    // Re-read after the slow query so concurrent increments are kept.
-    $current = get_option( 'altpost_success_count', '' );
-    update_option( 'altpost_success_count', max( (int) $current, $n ), false );
-    update_option( 'altpost_success_count_repaired', 1, false );
+    // Transient DB failure: do not mark checked so a later request can retry.
+    if ( null === $found && ! empty( $wpdb->last_error ) ) {
+        return;
+    }
+
+    if ( $found ) {
+        update_option( 'altpost_has_generated', 1, false );
+    } else {
+        update_option( 'altpost_has_generated_checked', 1, false );
+    }
 }
 
 /**
- * Increment successful alt-generation counter (review nudge gate).
+ * Whether this site has completed at least one successful alt generation.
+ */
+function altpost_has_successful_generation() {
+    if ( get_option( 'altpost_has_generated' ) ) {
+        return true;
+    }
+    altpost_ensure_review_tracking();
+    return (bool) get_option( 'altpost_has_generated' );
+}
+
+/**
+ * Mark that a successful alt generation occurred (review nudge gate).
  */
 function altpost_record_successful_generation() {
-    $raw = get_option( 'altpost_success_count', '' );
-    if ( '' === $raw ) {
-        altpost_ensure_review_tracking();
-        // Current generation meta is already written; counter includes it after backfill.
-        // Mark repaired so we do not recount on the next admin load.
-        update_option( 'altpost_success_count_repaired', 1, false );
-        return;
-    }
-    update_option( 'altpost_success_count', (int) $raw + 1, false );
+    update_option( 'altpost_has_generated', 1, false );
 }
 
 /**

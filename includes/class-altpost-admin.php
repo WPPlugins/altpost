@@ -1630,15 +1630,17 @@ class ALTPOST_Admin {
             return false;
         }
 
-        if ( function_exists( 'altpost_ensure_review_tracking' ) ) {
-            altpost_ensure_review_tracking();
-        }
-
-        $successes = (int) get_option( 'altpost_success_count', 0 );
+        $has_success = function_exists( 'altpost_has_successful_generation' )
+            ? altpost_has_successful_generation()
+            : false;
         $activated = (int) get_option( 'altpost_activated_at', 0 );
+        if ( ! $activated && function_exists( 'altpost_ensure_review_tracking' ) ) {
+            altpost_ensure_review_tracking();
+            $activated = (int) get_option( 'altpost_activated_at', 0 );
+        }
         $five_days = $activated && ( time() - $activated ) >= ( 5 * DAY_IN_SECONDS );
 
-        return ( $successes >= 1 ) || $five_days;
+        return $has_success || $five_days;
     }
 
     /**
