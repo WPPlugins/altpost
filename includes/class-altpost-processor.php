@@ -266,7 +266,7 @@ class ALTPOST_Processor {
         if ( preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $v ) ) {
             return true;
         }
-        if ( preg_match( '/\.(jpe?g|png|gif|webp|svg|bmp|tiff?|heic)$/i', $v ) ) {
+        if ( preg_match( '/\.(jpe?g|png|gif|webp|avif|svg|bmp|tiff?|heic|heif)$/i', $v ) ) {
             return true;
         }
         if ( ! preg_match( '/\p{L}/u', $v ) ) {

@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.7.9
+Stable tag: 7.7.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -109,13 +109,18 @@ Yes: `wp altpost scan`, `wp altpost generate`, and `wp altpost rollback`.
 
 = What image formats are supported? =
 
-JPEG, PNG, GIF, WebP, BMP, SVG, and HEIC (WordPress image attachments).
+JPEG, PNG, GIF, WebP, AVIF, BMP, SVG, and HEIC (WordPress image attachments). AVIF files are converted locally when the server can decode them.
 
 = How do I get more than the free monthly allowance? =
 
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.7.10 =
+* Fix: WP-CLI (and cron) content sync still updates posts when no user is logged in
+* Fix: content-sync preview only counts posts the current user can edit
+* New: AVIF attachments are accepted; converted to JPEG when the server can decode them
 
 = 7.7.9 =
 * Fix: ignore stale queue responses so oneshot overwrite is not bound/cleared out of order
@@ -301,6 +306,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.7.10 =
+WP-CLI content sync works without --user; preview matches edit permission; AVIF images are supported.
 
 = 7.7.9 =
 Stale queue responses ignored; failed overwrite clears block Start until retry succeeds.

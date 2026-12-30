@@ -82,6 +82,9 @@ class ALTPOST_Content_Sync {
 			if ( ! $post || 'revision' === $post->post_type ) {
 				continue;
 			}
+			if ( ! self::user_can_sync_post( $post_id ) ) {
+				continue;
+			}
 
 			$content = (string) $post->post_content;
 			$updated = self::update_post_content_string( $content, $attachment_id, $new_alt, $urls );
@@ -181,7 +184,20 @@ class ALTPOST_Content_Sync {
 		if ( $post_id <= 0 ) {
 			return false;
 		}
-		return current_user_can( 'edit_post', $post_id );
+		if ( current_user_can( 'edit_post', $post_id ) ) {
+			return true;
+		}
+		// WP-CLI without --user and scheduled cron have no logged-in user.
+		// Those operator contexts may sync; AJAX Authors still need edit_post.
+		if ( ! get_current_user_id() ) {
+			if ( defined( 'WP_CLI' ) && WP_CLI ) {
+				return true;
+			}
+			if ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public static function sync_attachment( $attachment_id, $new_alt, $batch_id = '' ) {

@@ -190,6 +190,20 @@ class ALTPOST_Image {
 
         }
 
+        if ( self::is_avif( $mime, $image_url ) ) {
+
+            $converted = self::rasterize_avif( $bytes );
+
+            if ( is_array( $converted ) && ! empty( $converted['bytes'] ) && ! empty( $converted['mime'] ) ) {
+
+                $bytes = $converted['bytes'];
+
+                $mime  = $converted['mime'];
+
+            }
+
+        }
+
 
 
         return [
@@ -199,6 +213,95 @@ class ALTPOST_Image {
             'mime' => $mime,
 
         ];
+
+    }
+
+
+
+    private static function is_avif( $mime, $image_url ) {
+
+        if ( false !== strpos( strtolower( (string) $mime ), 'avif' ) ) {
+
+            return true;
+
+        }
+
+        $path = wp_parse_url( $image_url, PHP_URL_PATH );
+
+        return is_string( $path ) && (bool) preg_match( '/\.avif([?#]|$)/i', $path );
+
+    }
+
+
+
+    /**
+     * Convert AVIF bytes to JPEG/PNG when the local image library can decode them.
+     * Vision providers often reject AVIF; WordPress still stores those attachments.
+     *
+     * @param string $bytes Raw AVIF bytes.
+     * @return array{bytes:string,mime:string}|null
+     */
+    private static function rasterize_avif( $bytes ) {
+
+        if ( ! is_string( $bytes ) || '' === $bytes ) {
+
+            return null;
+
+        }
+
+        if ( function_exists( 'imagecreatefromstring' ) ) {
+
+            $im = @imagecreatefromstring( $bytes ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+            if ( $im ) {
+
+                ob_start();
+
+                imagejpeg( $im, null, 86 );
+
+                $jpeg = (string) ob_get_clean();
+
+                imagedestroy( $im );
+
+                if ( '' !== $jpeg ) {
+
+                    return [ 'bytes' => $jpeg, 'mime' => 'image/jpeg' ];
+
+                }
+
+            }
+
+        }
+
+        if ( extension_loaded( 'imagick' ) && class_exists( 'Imagick' ) ) {
+
+            try {
+
+                $im = new Imagick();
+
+                $im->readImageBlob( $bytes );
+
+                $im->setImageFormat( 'jpeg' );
+
+                $jpeg = $im->getImageBlob();
+
+                $im->clear();
+
+                if ( is_string( $jpeg ) && '' !== $jpeg ) {
+
+                    return [ 'bytes' => $jpeg, 'mime' => 'image/jpeg' ];
+
+                }
+
+            } catch ( Exception $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
+
+                return null;
+
+            }
+
+        }
+
+        return null;
 
     }
 
