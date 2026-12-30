@@ -4,7 +4,7 @@ Tags: alt, alt-text, alt-text-generator, accessibility, image-seo
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 7.7.10
+Stable tag: 7.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -116,6 +116,11 @@ JPEG, PNG, GIF, WebP, AVIF, BMP, SVG, and HEIC (WordPress image attachments). AV
 Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a separate plugin with higher limits and advanced automation.
 
 == Changelog ==
+
+= 7.8.0 =
+* New: Media Library list shows alt status (Missing / Filename / OK / Decorative) with Generate
+* New: Media Library bulk action to generate alt text for selected images
+* New: Auto-generate on upload is available on the free WordPress.org build and respects monthly credits
 
 = 7.7.10 =
 * Fix: WP-CLI (and cron) content sync still updates posts when no user is logged in
@@ -306,6 +311,9 @@ Install **AltPost Pro** from [a63.ai/altpost](https://a63.ai/altpost/) — a sep
 * External service disclosure for api.a63.ai
 
 == Upgrade Notice ==
+
+= 7.8.0 =
+Media Library alt column, bulk Generate, and free auto-generate on upload.
 
 = 7.7.10 =
 WP-CLI content sync works without --user; preview matches edit permission; AVIF images are supported.

@@ -19,6 +19,7 @@ class ALTPOST_Builders {
 
         // Hook into media upload to auto-generate alt text if enabled.
         add_action( 'add_attachment', [ __CLASS__, 'on_upload' ], 20 );
+        add_action( 'altpost_auto_upload_generate', [ __CLASS__, 'run_auto_upload' ], 10, 1 );
 
         // After a batch run, fire an action that clears builder caches.
         add_action( 'altpost_batch_complete', [ __CLASS__, 'clear_builder_caches' ] );
@@ -182,11 +183,6 @@ class ALTPOST_Builders {
             return;
         }
 
-        // Auto-generate on upload requires Standard+ plan + quota.
-        if ( ! ALTPOST_Edition::has_module( 'background' ) ) {
-            return;
-        }
-
         if ( ! ALTPOST_License::can( 'auto_on_upload' ) || ! ALTPOST_License::has_quota() ) {
             return;
         }
@@ -201,13 +197,7 @@ class ALTPOST_Builders {
             return;
         }
 
-        $url = wp_get_attachment_image_url( $attachment_id, 'large' );
-        if ( ! $url ) {
-            return;
-        }
-
-        // If Action Scheduler is available, queue the generation so the
-        // upload returns instantly. Alt text appears 10–30s later.
+        // Queue generation so the upload request returns immediately.
         if ( class_exists( 'ALTPOST_Background' ) && ALTPOST_Background::has_action_scheduler() ) {
             as_enqueue_async_action(
                 ALTPOST_Background::HOOK_PROCESS,
@@ -217,29 +207,47 @@ class ALTPOST_Builders {
             return;
         }
 
-        // Fallback: process synchronously (blocks the upload briefly).
-        $context = ! empty( $opts['use_context'] ) && class_exists( 'ALTPOST_Context' )
-            ? ALTPOST_Context::resolve( $attachment_id )
-            : null;
-        $text    = ALTPOST_Processor::vision_alt( $url, $context );
+        $attachment_id = (int) $attachment_id;
+        if ( ! wp_next_scheduled( 'altpost_auto_upload_generate', [ $attachment_id ] ) ) {
+            wp_schedule_single_event( time() + 2, 'altpost_auto_upload_generate', [ $attachment_id ] );
+        }
+        if ( function_exists( 'spawn_cron' ) ) {
+            spawn_cron();
+        }
+    }
 
-        if ( is_wp_error( $text ) ) {
-            $text = self::fallback_from_context( $attachment_id, $context );
+    /**
+     * Cron/async worker for auto-generate on upload.
+     *
+     * @param int $attachment_id Attachment ID.
+     */
+    public static function run_auto_upload( $attachment_id ) {
+        $attachment_id = (int) $attachment_id;
+        $opts          = get_option( ALTPOST_OPTIONS_KEY, [] );
+
+        if ( empty( $opts['auto_on_upload'] ) ) {
+            return;
+        }
+        if ( ! ALTPOST_License::can_generate() || ! ALTPOST_License::has_quota() ) {
+            return;
+        }
+        if ( ! wp_attachment_is_image( $attachment_id ) ) {
+            return;
+        }
+        if ( class_exists( 'ALTPOST_Health' ) && ALTPOST_Health::is_decorative( $attachment_id ) ) {
+            return;
         }
 
-        if ( $text && ! is_wp_error( $text ) ) {
-            update_post_meta( $attachment_id, '_wp_attachment_image_alt', $text );
-            update_post_meta( $attachment_id, '_altpost_generated_at', time() );
-            if ( function_exists( 'altpost_record_successful_generation' ) ) {
-                altpost_record_successful_generation();
-            }
-            clean_attachment_cache( $attachment_id );
-            wp_cache_delete( $attachment_id, 'post_meta' );
-            if ( class_exists( 'ALTPOST_Content_Sync' ) && ALTPOST_Content_Sync::is_enabled() ) {
-                ALTPOST_Content_Sync::sync_attachment( (int) $attachment_id, (string) $text, '' );
-            }
-            ALTPOST_License::increment_usage( 1 );
+        $existing = (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
+        if ( '' !== trim( $existing ) ) {
+            return;
         }
+
+        if ( ! class_exists( 'ALTPOST_Runner' ) ) {
+            return;
+        }
+
+        ALTPOST_Runner::process_single( $attachment_id, false );
     }
 
     /**

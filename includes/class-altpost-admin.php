@@ -84,6 +84,14 @@ class ALTPOST_Admin {
         // Enqueue small script on media library screens for the Regenerate button.
         add_action( 'admin_enqueue_scripts', [ $this, 'media_assets' ] );
 
+        add_filter( 'manage_media_columns', [ $this, 'media_columns' ] );
+        add_action( 'manage_media_custom_column', [ $this, 'media_column_content' ], 10, 2 );
+        add_filter( 'media_row_actions', [ $this, 'media_row_actions' ], 10, 2 );
+        add_filter( 'bulk_actions-upload', [ $this, 'media_bulk_actions' ] );
+        add_filter( 'handle_bulk_actions-upload', [ $this, 'handle_media_bulk_actions' ], 10, 3 );
+        add_action( 'admin_notices', [ $this, 'maybe_show_media_bulk_notice' ] );
+        add_action( 'wp_ajax_altpost_library_generate', [ $this, 'ajax_library_generate' ] );
+
         // Sidebar menu icon styles (must load on all admin screens, not only AltPost pages).
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_admin_menu_icon_styles' ] );
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_plugins_row_styles' ] );
@@ -360,6 +368,13 @@ class ALTPOST_Admin {
             return;
         }
 
+        wp_enqueue_style(
+            'altpost-media-library',
+            ALTPOST_URL . 'assets/css/media-library.css',
+            [],
+            ALTPOST_VERSION
+        );
+
         wp_enqueue_script(
             'altpost-media',
             ALTPOST_URL . 'assets/js/media.js',
@@ -372,10 +387,12 @@ class ALTPOST_Admin {
             'ajax'  => admin_url( 'admin-ajax.php' ),
             'nonce' => wp_create_nonce( 'altpost' ),
             'i18n'  => [
-                'regenerate' => __( 'Regenerate with AI', 'altpost' ),
-                'working'    => __( 'Generating…', 'altpost' ),
-                'failed'     => __( 'Failed', 'altpost' ),
-                'done'       => __( 'Updated', 'altpost' ),
+                'regenerate'     => __( 'Regenerate with AI', 'altpost' ),
+                'regenerate_alt' => __( 'Regenerate alt', 'altpost' ),
+                'generate'       => __( 'Generate alt', 'altpost' ),
+                'working'        => __( 'Generating…', 'altpost' ),
+                'failed'         => __( 'Failed', 'altpost' ),
+                'done'           => __( 'Updated', 'altpost' ),
             ],
         ] );
     }
@@ -692,9 +709,9 @@ class ALTPOST_Admin {
         add_settings_field( 'ignore_filename_alt', __( 'Treat Filename As Empty', 'altpost' ), [ $this, 'field_ignore_filename' ], 'altpost', 'altpost_behave' );
         add_settings_field( 'rename_files', __( 'Rename Generic Filenames', 'altpost' ), [ $this, 'field_rename_files' ], 'altpost', 'altpost_behave' );
         add_settings_field( 'sync_content_alt', __( 'Sync Alt Into Post Content', 'altpost' ), [ $this, 'field_sync_content_alt' ], 'altpost', 'altpost_behave' );
+        add_settings_field( 'auto_on_upload', __( 'Auto-Generate On Upload', 'altpost' ), [ $this, 'field_auto_upload' ], 'altpost', 'altpost_behave' );
 
         if ( ALTPOST_Edition::has_module( 'background' ) ) {
-            add_settings_field( 'auto_on_upload', __( 'Auto-Generate On Upload', 'altpost' ), [ $this, 'field_auto_upload' ], 'altpost', 'altpost_behave' );
             add_settings_field( 'daily_scan', __( 'Daily Auto-Scan', 'altpost' ), [ $this, 'field_daily_scan' ], 'altpost', 'altpost_behave' );
         }
 
@@ -1110,11 +1127,34 @@ class ALTPOST_Admin {
     }
 
     public function field_auto_upload() {
-        $o   = get_option( ALTPOST_OPTIONS_KEY, [] );
-        $val = ! empty( $o['auto_on_upload'] );
+        $o         = get_option( ALTPOST_OPTIONS_KEY, [] );
+        $val       = ! empty( $o['auto_on_upload'] );
+        $can       = ALTPOST_License::can( 'auto_on_upload' );
+        $remaining = class_exists( 'ALTPOST_License' ) ? ALTPOST_License::remaining_quota() : 0;
+
         echo '<label><input type="checkbox" name="' . esc_attr( ALTPOST_OPTIONS_KEY ) . '[auto_on_upload]" value="1" ';
         checked( $val, true );
+        disabled( ! $can, true );
         echo ' /> ' . esc_html__( 'Automatically generate alt text when a new image is uploaded', 'altpost' ) . '</label>';
+
+        if ( ! $can ) {
+            echo '<p class="description" style="color:#d63638;">'
+                . esc_html__( 'Requires AltPost Pro.', 'altpost' ) . ' ';
+            if ( ALTPOST_Edition::is_org() ) {
+                ALTPOST_Edition::render_upgrade_link( __( 'Upgrade', 'altpost' ) . ' →', 'description' );
+            }
+            echo '</p>';
+            return;
+        }
+
+        $quota_note = ( PHP_INT_MAX === (int) $remaining )
+            ? __( 'Uses your monthly AltPost credits. Existing alt text is never overwritten.', 'altpost' )
+            : sprintf(
+                /* translators: %s: remaining credit count */
+                __( 'Uses 1 credit per image and stops when the monthly quota is reached (%s remaining). Existing alt text is never overwritten.', 'altpost' ),
+                number_format_i18n( max( 0, (int) $remaining ) )
+            );
+        echo '<p class="description">' . esc_html( $quota_note ) . '</p>';
     }
 
     public function field_daily_scan() {
@@ -3287,6 +3327,267 @@ class ALTPOST_Admin {
             wp_send_json_success( $result );
         }
         wp_send_json_error( $result );
+    }
+
+    /**
+     * Add an Alt text status column on Media → Library list view.
+     *
+     * @param array<string,string> $columns Existing columns.
+     * @return array<string,string>
+     */
+    public function media_columns( $columns ) {
+        $columns['altpost_alt'] = __( 'Alt text', 'altpost' );
+        return $columns;
+    }
+
+    /**
+     * Render the Media Library alt-text status cell.
+     *
+     * @param string $column_name Column slug.
+     * @param int    $post_id     Attachment ID.
+     */
+    public function media_column_content( $column_name, $post_id ) {
+        if ( 'altpost_alt' !== $column_name ) {
+            return;
+        }
+        $post_id = (int) $post_id;
+        if ( ! wp_attachment_is_image( $post_id ) ) {
+            echo '&mdash;';
+            return;
+        }
+
+        $status = $this->library_alt_status( $post_id );
+        echo '<span class="altpost-lib-status altpost-lib-status--' . esc_attr( $status['slug'] ) . '">' . esc_html( $status['label'] ) . '</span>';
+
+        if ( $this->can_edit_attachment( $post_id ) && 'decorative' !== $status['slug'] ) {
+            $label = ( 'ok' === $status['slug'] )
+                ? __( 'Regenerate', 'altpost' )
+                : __( 'Generate alt', 'altpost' );
+            echo ' <button type="button" class="button-link altpost-library-generate" data-id="' . esc_attr( (string) $post_id ) . '" data-overwrite="' . ( 'ok' === $status['slug'] ? '1' : '0' ) . '">' . esc_html( $label ) . '</button>';
+            echo ' <span class="altpost-library-generate-status" aria-live="polite"></span>';
+        }
+    }
+
+    /**
+     * Row action on the Media Library list.
+     *
+     * @param array<string,string> $actions Existing actions.
+     * @param WP_Post              $post    Attachment.
+     * @return array<string,string>
+     */
+    public function media_row_actions( $actions, $post ) {
+        if ( ! $post || ! wp_attachment_is_image( $post->ID ) || ! $this->can_edit_attachment( $post->ID ) ) {
+            return $actions;
+        }
+        if ( class_exists( 'ALTPOST_Health' ) && ALTPOST_Health::is_decorative( $post->ID ) ) {
+            return $actions;
+        }
+        $status = $this->library_alt_status( $post->ID );
+        $label  = ( 'ok' === $status['slug'] ) ? __( 'Regenerate alt', 'altpost' ) : __( 'Generate alt', 'altpost' );
+        $actions['altpost_generate'] = '<a href="#" class="altpost-library-generate" data-id="' . esc_attr( (string) $post->ID ) . '" data-overwrite="' . ( 'ok' === $status['slug'] ? '1' : '0' ) . '">' . esc_html( $label ) . '</a>';
+        return $actions;
+    }
+
+    /**
+     * Bulk action label.
+     *
+     * @param array<string,string> $actions Existing bulk actions.
+     * @return array<string,string>
+     */
+    public function media_bulk_actions( $actions ) {
+        $actions['altpost_generate'] = __( 'Generate alt text', 'altpost' );
+        return $actions;
+    }
+
+    /**
+     * Process Media Library bulk Generate alt text.
+     *
+     * @param string $redirect Redirect URL.
+     * @param string $action   Bulk action slug.
+     * @param int[]  $ids      Selected attachment IDs.
+     * @return string
+     */
+    public function handle_media_bulk_actions( $redirect, $action, $ids ) {
+        if ( 'altpost_generate' !== $action ) {
+            return $redirect;
+        }
+        if ( ! current_user_can( 'upload_files' ) ) {
+            return $redirect;
+        }
+        if ( ! ALTPOST_License::can_generate() ) {
+            return add_query_arg( 'altpost_bulk', 'register', $redirect );
+        }
+
+        $ok      = 0;
+        $skipped = 0;
+        $failed  = 0;
+        $quota   = 0;
+
+        foreach ( (array) $ids as $id ) {
+            $id = (int) $id;
+            if ( ! $this->can_edit_attachment( $id ) ) {
+                ++$skipped;
+                continue;
+            }
+            if ( class_exists( 'ALTPOST_Health' ) && ALTPOST_Health::is_decorative( $id ) ) {
+                ++$skipped;
+                continue;
+            }
+            if ( ! ALTPOST_License::has_quota() ) {
+                ++$quota;
+                continue;
+            }
+            $status = $this->library_alt_status( $id );
+            $opts   = get_option( ALTPOST_OPTIONS_KEY, [] );
+            if ( 'ok' === $status['slug'] && empty( $opts['overwrite'] ) ) {
+                ++$skipped;
+                continue;
+            }
+            $force  = ( 'ok' === $status['slug'] );
+            $result = ALTPOST_Runner::process_single( $id, $force, '', $force );
+            if ( is_wp_error( $result ) ) {
+                $code = $result->get_error_code();
+                if ( in_array( $code, [ 'quota_exceeded' ], true ) ) {
+                    ++$quota;
+                } elseif ( in_array( $code, [ 'has_alt', 'decorative' ], true ) ) {
+                    ++$skipped;
+                } else {
+                    ++$failed;
+                }
+                continue;
+            }
+            ++$ok;
+        }
+
+        return add_query_arg(
+            [
+                'altpost_bulk'    => 'done',
+                'altpost_bulk_ok' => $ok,
+                'altpost_bulk_skip' => $skipped,
+                'altpost_bulk_fail' => $failed,
+                'altpost_bulk_quota' => $quota,
+            ],
+            $redirect
+        );
+    }
+
+    /**
+     * Notice after a Media Library bulk generate.
+     */
+    public function maybe_show_media_bulk_notice() {
+        $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+        if ( ! $screen || 'upload' !== $screen->id ) {
+            return;
+        }
+        $flag = isset( $_GET['altpost_bulk'] ) ? sanitize_key( wp_unslash( $_GET['altpost_bulk'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        if ( '' === $flag ) {
+            return;
+        }
+        if ( 'register' === $flag ) {
+            echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html__( 'Register your email on the AltPost Dashboard to generate alt text.', 'altpost' ) . '</p></div>';
+            return;
+        }
+        if ( 'done' !== $flag ) {
+            return;
+        }
+        $ok    = isset( $_GET['altpost_bulk_ok'] ) ? (int) $_GET['altpost_bulk_ok'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $skip  = isset( $_GET['altpost_bulk_skip'] ) ? (int) $_GET['altpost_bulk_skip'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $fail  = isset( $_GET['altpost_bulk_fail'] ) ? (int) $_GET['altpost_bulk_fail'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $quota = isset( $_GET['altpost_bulk_quota'] ) ? (int) $_GET['altpost_bulk_quota'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $class = 'notice-info';
+        if ( $fail || $quota ) {
+            $class = 'notice-warning';
+        } elseif ( $ok > 0 ) {
+            $class = 'notice-success';
+        }
+        echo '<div class="notice ' . esc_attr( $class ) . ' is-dismissible"><p>';
+        echo esc_html(
+            sprintf(
+                /* translators: 1: generated count, 2: skipped count, 3: failed count, 4: quota-stopped count */
+                __( 'AltPost bulk generate: %1$d updated, %2$d skipped, %3$d failed, %4$d stopped for quota.', 'altpost' ),
+                $ok,
+                $skip,
+                $fail,
+                $quota
+            )
+        );
+        echo '</p></div>';
+    }
+
+    /**
+     * AJAX: generate or regenerate alt text from the Media Library list.
+     */
+    public function ajax_library_generate() {
+        check_ajax_referer( 'altpost', 'nonce' );
+
+        if ( ! current_user_can( 'upload_files' ) ) {
+            wp_send_json_error( [ 'message' => __( 'Forbidden', 'altpost' ) ] );
+        }
+        if ( ! ALTPOST_License::can_generate() ) {
+            wp_send_json_error( [
+                'message' => __( 'Register your email to use the free tier.', 'altpost' ),
+                'code'    => 'registration_required',
+            ] );
+        }
+
+        $id = isset( $_POST['id'] ) ? (int) $_POST['id'] : 0;
+        if ( ! $this->can_edit_attachment( $id ) ) {
+            wp_send_json_error( [ 'message' => __( 'You cannot edit this attachment.', 'altpost' ) ] );
+        }
+        if ( ! ALTPOST_License::has_quota() ) {
+            wp_send_json_error( [ 'message' => __( 'Monthly quota reached.', 'altpost' ) ] );
+        }
+
+        $overwrite = ! empty( $_POST['overwrite'] );
+        $result    = ALTPOST_Runner::process_single( $id, $overwrite, '', $overwrite );
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( [ 'message' => $result->get_error_message() ] );
+        }
+
+        $status = $this->library_alt_status( $id );
+        wp_send_json_success(
+            [
+                'id'     => $id,
+                'alt'    => $result,
+                'status' => $status['slug'],
+                'label'  => $status['label'],
+            ]
+        );
+    }
+
+    /**
+     * Status slug/label for a Media Library image.
+     *
+     * @param int $attachment_id Attachment ID.
+     * @return array{slug:string,label:string}
+     */
+    private function library_alt_status( $attachment_id ) {
+        $attachment_id = (int) $attachment_id;
+        if ( class_exists( 'ALTPOST_Health' ) && ALTPOST_Health::is_decorative( $attachment_id ) ) {
+            return [
+                'slug'  => 'decorative',
+                'label' => __( 'Decorative', 'altpost' ),
+            ];
+        }
+        $alt = (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
+        if ( '' === trim( $alt ) ) {
+            return [
+                'slug'  => 'missing',
+                'label' => __( 'Missing', 'altpost' ),
+            ];
+        }
+        $opts            = get_option( ALTPOST_OPTIONS_KEY, [] );
+        $ignore_filename = ! empty( $opts['ignore_filename_alt'] );
+        if ( $ignore_filename && class_exists( 'ALTPOST_Runner' ) && ALTPOST_Runner::is_filename_like( $attachment_id, $alt ) ) {
+            return [
+                'slug'  => 'filename',
+                'label' => __( 'Filename', 'altpost' ),
+            ];
+        }
+        return [
+            'slug'  => 'ok',
+            'label' => __( 'OK', 'altpost' ),
+        ];
     }
 
     /**

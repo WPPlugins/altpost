@@ -76,4 +76,87 @@
                 setTimeout(function () { $status.text(''); }, 4000);
             });
     });
+
+    function updateLibraryRow(id, alt, statusSlug, statusLabel) {
+        var $row = $('#post-' + id);
+        if (!$row.length) {
+            return;
+        }
+        var $cell = $row.find('.column-altpost_alt');
+        if ($cell.length) {
+            var $badge = $cell.find('.altpost-lib-status');
+            if ($badge.length && statusSlug && statusLabel) {
+                $badge.attr('class', 'altpost-lib-status altpost-lib-status--' + statusSlug).text(statusLabel);
+            }
+            var $btn = $cell.find('.altpost-library-generate');
+            if ($btn.length) {
+                $btn.attr('data-overwrite', '1').text('Regenerate');
+            }
+        }
+        $row.find('.altpost-library-generate').attr('data-overwrite', '1').each(function () {
+            var $el = $(this);
+            if ($el.is('a')) {
+                $el.text(ALTPOST_MEDIA.i18n.regenerate_alt || 'Regenerate alt');
+            } else {
+                $el.text('Regenerate');
+            }
+        });
+        if (alt) {
+            $row.attr('data-altpost-alt', alt);
+        }
+    }
+
+    $(document).on('click', '.altpost-library-generate', function (e) {
+        e.preventDefault();
+
+        var $btn = $(this);
+        var id = parseInt($btn.data('id'), 10);
+        var overwrite = String($btn.data('overwrite')) === '1';
+        var $status = $btn.siblings('.altpost-library-generate-status');
+        if (!$status.length) {
+            $status = $btn.closest('tr').find('.altpost-library-generate-status').first();
+        }
+
+        if (!id || $btn.data('busy')) {
+            return;
+        }
+
+        $btn.data('busy', 1);
+        if ($status.length) {
+            $status.text(' ' + ALTPOST_MEDIA.i18n.working).css('color', '#646970');
+        }
+
+        $.post(ALTPOST_MEDIA.ajax, {
+            action: 'altpost_library_generate',
+            nonce: ALTPOST_MEDIA.nonce,
+            id: id,
+            overwrite: overwrite ? 1 : 0
+        })
+            .done(function (resp) {
+                if (resp && resp.success && resp.data && resp.data.alt) {
+                    updateLibraryRow(id, resp.data.alt, resp.data.status, resp.data.label);
+                    if ($status.length) {
+                        $status.text(' ' + ALTPOST_MEDIA.i18n.done).css('color', '#008a20');
+                    }
+                } else {
+                    var msg = (resp && resp.data && resp.data.message) ? resp.data.message : ALTPOST_MEDIA.i18n.failed;
+                    if ($status.length) {
+                        $status.text(' ' + msg).css('color', '#d63638');
+                    }
+                }
+            })
+            .fail(function () {
+                if ($status.length) {
+                    $status.text(' ' + ALTPOST_MEDIA.i18n.failed).css('color', '#d63638');
+                }
+            })
+            .always(function () {
+                $btn.data('busy', 0);
+                setTimeout(function () {
+                    if ($status.length) {
+                        $status.text('');
+                    }
+                }, 4000);
+            });
+    });
 })(jQuery);

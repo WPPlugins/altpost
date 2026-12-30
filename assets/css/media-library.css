@@ -1,0 +1,35 @@
+/* AltPost — Media Library list column */
+.altpost-lib-status {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 1.6;
+    font-weight: 600;
+}
+.altpost-lib-status--missing {
+    background: #fef2f2;
+    color: #b91c1c;
+}
+.altpost-lib-status--filename {
+    background: #fff7ed;
+    color: #b45309;
+}
+.altpost-lib-status--ok {
+    background: #ecfdf3;
+    color: #15803d;
+}
+.altpost-lib-status--decorative {
+    background: #f1f5f9;
+    color: #475569;
+}
+.altpost-library-generate {
+    margin-left: 6px;
+}
+.altpost-library-generate-status {
+    margin-left: 6px;
+    color: #646970;
+}
+.column-altpost_alt {
+    width: 18%;
+}

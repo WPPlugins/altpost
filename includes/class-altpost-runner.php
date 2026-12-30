@@ -1079,7 +1079,7 @@ class ALTPOST_Runner {
         }
 
         // Looks like filename with extension.
-        if ( preg_match( '/\.(jpe?g|png|gif|webp|bmp|svg|heic)$/i', $alt ) ) {
+        if ( preg_match( '/\.(jpe?g|png|gif|webp|avif|bmp|svg|heic|heif)$/i', $alt ) ) {
             return true;
         }
 
